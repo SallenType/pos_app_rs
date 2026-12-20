@@ -1,0 +1,274 @@
+# AGENT.md — POS App (Tauri, Offline Desktop)
+
+Dokumen ini adalah panduan utama untuk AI agent yang melanjutkan project ini.
+Baca seluruhnya sebelum mengubah kode. Perbarui bagian **Status Pengerjaan** dan **Changelog** setiap selesai satu tahap.
+
+---
+
+## 1. Ringkasan Project
+
+Aplikasi **POS (Point of Sale) desktop** berbasis **Tauri v2** yang berjalan **sepenuhnya offline** di Windows.
+Tidak ada server terpisah: frontend (React) memanggil backend Rust lewat `invoke`, dan Rust membaca/menulis ke **SQLite** lokal.
+
+Tujuan utama:
+- Ringan (RAM kecil, installer kecil, startup cepat).
+- Tampilan bagus dan modern.
+- Tetap berfungsi penuh tanpa internet.
+- Data aman (uang dan stok tidak boleh salah hitung).
+
+- Nama project: `POS_App` (package `pos_app`)
+- Identifier: `com.fallen.pos_app`
+- Lokasi project: `D:\Learning\Project\POS_App`
+- Lokasi database saat runtime: `%APPDATA%\com.fallen.pos_app\pos.db`
+- OS pengembangan: **Windows** (perintah shell memakai CMD/PowerShell, bukan bash)
+- Package manager: **pnpm**
+
+---
+
+## 2. Tech Stack
+
+| Lapisan | Teknologi |
+|---|---|
+| Shell desktop | Tauri v2 |
+| Frontend | React + TypeScript + Vite |
+| Styling | Tailwind CSS v4 (`@tailwindcss/vite`) |
+| Komponen UI | shadcn/ui (sudah di-init) + lucide-react |
+| Data fetching/cache | TanStack Query |
+| State lokal (UI/keranjang) | Zustand |
+| List besar | TanStack Virtual |
+| Validasi frontend | Zod |
+| Backend | Rust (Tauri command) |
+| Database | SQLite via `sqlx` (runtime-tokio, sqlite, migrate) |
+| Error Rust | `thiserror` |
+| ID | `uuid` v4 (disimpan sebagai TEXT) |
+
+Belum dipasang (pasang hanya saat dibutuhkan): router (`@tanstack/react-router` atau `react-router`), `@fontsource-variable/inter`, plugin updater/store, crate printer (`escpos`), ESLint/Prettier.
+
+---
+
+## 3. Struktur Folder
+
+### Kondisi sekarang
+
+```
+POS_App/
+├─ package.json
+├─ vite.config.ts            # plugin react + tailwind, alias "@" -> ./src
+├─ tsconfig.json             # paths "@/*"; TIDAK memakai baseUrl (deprecated di TS 6)
+├─ src/
+│  ├─ main.tsx               # QueryClientProvider + import styles/globals.css
+│  ├─ App.tsx                # halaman TES sementara (list/tambah/hapus produk)
+│  ├─ styles/globals.css     # @import "tailwindcss" (+ token shadcn)
+│  ├─ components/ui/         # komponen hasil shadcn (bertambah sesuai kebutuhan)
+│  ├─ lib/utils.ts           # helper shadcn (cn)
+│  └─ features/
+│     └─ products/
+│        └─ api.ts           # wrapper invoke() bertipe untuk produk
+└─ src-tauri/
+   ├─ Cargo.toml
+   ├─ build.rs               # rerun-if-changed=migrations
+   ├─ tauri.conf.json
+   ├─ migrations/
+   │  └─ 0001_init.sql       # categories, products, transactions, transaction_items
+   └─ src/
+      ├─ main.rs
+      ├─ lib.rs              # setup: init DB, manage(AppState), daftar command
+      ├─ error.rs            # AppError + AppResult (serialize ke string untuk FE)
+      ├─ state.rs            # AppState { db: SqlitePool }
+      ├─ db/mod.rs           # init pool + PRAGMA + jalankan migrasi
+      ├─ models/
+      │  ├─ mod.rs
+      │  └─ product.rs       # Product, NewProduct
+      └─ commands/
+         ├─ mod.rs
+         └─ products.rs      # list_products, create_product, delete_product (soft delete)
+```
+
+### Target struktur (arahkan pengembangan ke sini)
+
+```
+src/
+├─ app/                      # router.tsx, providers.tsx, layout
+├─ features/
+│  ├─ pos/                   # layar kasir: components/, hooks/, store.ts, api.ts
+│  ├─ products/
+│  ├─ customers/
+│  ├─ transactions/
+│  ├─ reports/
+│  └─ settings/              # toko, pajak, printer
+├─ components/ui/            # shadcn
+├─ components/layout/
+├─ lib/                      # money.ts (format Rupiah), tauri.ts, utils.ts
+└─ types/
+src-tauri/src/
+├─ commands/                 # lapisan tipis: validasi input, panggil service
+├─ services/                 # logika bisnis (hitung total, stok, diskon, invoice)
+├─ repositories/             # query SQL
+├─ models/
+├─ printing/                 # builder ESC/POS
+├─ error.rs
+└─ state.rs
+```
+
+Catatan: saat ini `commands/products.rs` masih berisi SQL langsung. Itu boleh untuk CRUD sederhana. Saat logika bertambah (transaksi, stok, laporan), pisahkan ke `services/` dan `repositories/` dengan alur `commands -> services -> repositories`.
+
+---
+
+## 4. Status Pengerjaan
+
+### Sudah selesai
+- [x] Project Tauri v2 dibuat dengan template **React + TypeScript** (sebelumnya sempat Vanilla, sudah dibuat ulang).
+- [x] Tailwind CSS v4 terpasang dan terhubung ke Vite.
+- [x] shadcn/ui sudah di-`init` (alias `@` berfungsi).
+- [x] Dependency frontend: TanStack Query, TanStack Virtual, Zustand, Zod, lucide-react.
+- [x] Fix TypeScript 6: `baseUrl` dihapus dari `tsconfig.json`, `paths` memakai `./src/*`.
+- [x] Crate Rust: `sqlx` (sqlite, migrate), `thiserror`, `uuid`.
+- [x] SQLite aktif: WAL, `synchronous=NORMAL`, `foreign_keys=ON`, `busy_timeout` 5 detik, pool maks 5 koneksi.
+- [x] Migrasi otomatis dijalankan saat aplikasi mulai (`sqlx::migrate!("./migrations")`).
+- [x] Skema awal: `categories`, `products`, `transactions`, `transaction_items` beserta index.
+- [x] Error handling terpusat (`AppError`, `AppResult`) yang bisa dikirim ke frontend.
+- [x] Command produk berjalan: `list_products` (dengan pencarian name/sku/barcode, LIMIT 200), `create_product`, `delete_product` (soft delete).
+- [x] Wrapper frontend `features/products/api.ts` dan halaman tes di `App.tsx`.
+- [x] Terverifikasi: aplikasi jalan, data produk tetap ada setelah aplikasi ditutup dan dibuka lagi.
+
+### Disarankan tetapi belum dikonfirmasi selesai (cek dulu, kerjakan jika belum)
+- [ ] `git init` + commit awal.
+- [ ] Profil release di `src-tauri/Cargo.toml` (`opt-level="s"`, `lto=true`, `codegen-units=1`, `panic="abort"`, `strip=true`).
+- [ ] Pengaturan jendela di `tauri.conf.json` (title "POS App", 1280x800, minimum 1024x640).
+- [ ] Komponen shadcn: `button input dialog table card select tabs badge sonner`.
+
+### Belum dikerjakan (urutan yang disarankan)
+1. [ ] Rapikan frontend: layout dengan sidebar, router, pisah ke `features/*`, hapus halaman tes.
+2. [ ] CRUD produk lengkap: update produk, kategori, penyesuaian stok, impor/ekspor.
+3. [ ] **`create_transaction` di Rust** (lihat bagian 6) beserta model, command, dan `api.ts`.
+4. [ ] Layar kasir: grid produk, keranjang (Zustand), input scanner barcode, dialog pembayaran.
+5. [ ] Riwayat transaksi dan laporan (harian/bulanan, produk terlaris).
+6. [ ] Cetak struk (ESC/POS), pengaturan printer.
+7. [ ] Backup/restore database, build installer, (opsional) auto-update.
+
+---
+
+## 5. Rules (WAJIB DIIKUTI)
+
+### 5.1 Arsitektur dan offline
+- Semua akses database **hanya lewat Rust**. Frontend tidak boleh punya koneksi DB sendiri.
+- Tidak boleh ada ketergantungan internet saat runtime: tidak ada CDN, Google Fonts, atau API eksternal. Font dan aset harus lokal (self-host).
+- Tidak menambah server HTTP lokal. Komunikasi FE-BE hanya lewat Tauri `invoke`.
+- Jangan menambah dependency berat tanpa alasan kuat. Utamakan yang kecil dan tree-shakable. Hindari moment.js dan lodash penuh (pakai `date-fns` bila perlu).
+
+### 5.2 Database dan uang
+- **Uang selalu INTEGER** (rupiah utuh, tipe `i64` di Rust, `number` di TS). Dilarang memakai float/REAL untuk uang.
+- **Jangan mengedit migrasi yang sudah ada.** Perubahan skema selalu lewat file baru: `0002_nama.sql`, `0003_...`. (Saat development, boleh menghapus `pos.db` untuk mulai dari nol.)
+- ID memakai UUID (TEXT). Waktu disimpan sebagai TEXT ISO 8601 UTC.
+- Penghapusan data master (produk, pelanggan) memakai **soft delete** (`is_active = 0`), supaya riwayat transaksi tidak rusak.
+- Operasi yang mengubah beberapa tabel sekaligus (transaksi + item + stok) **wajib dalam satu SQL transaction** (`pool.begin()` ... `commit()`). Jika gagal, rollback total.
+- Beri index pada kolom yang sering dicari/difilter. Jangan memuat seluruh tabel ke memori; gunakan `LIMIT`, pagination, atau query pencarian.
+- Pakai query berparameter (`.bind(...)`). Dilarang menyusun SQL dengan string concatenation dari input pengguna.
+- Gunakan `sqlx::query` / `query_as` runtime (bukan makro `query!`) agar build tidak butuh `DATABASE_URL`.
+
+### 5.3 Rust
+- Setiap command yang menyentuh DB harus `async` dan mengembalikan `AppResult<T>`.
+- Dilarang `unwrap()` / `expect()` pada jalur runtime (boleh hanya di bootstrap yang memang fatal). Gunakan `?` dan `AppError`.
+- Tambah varian `AppError` baru bila perlu, jangan mengembalikan `String` mentah.
+- Pesan error untuk pengguna ditulis dalam **Bahasa Indonesia** dan tidak membocorkan detail teknis berlebihan.
+- Validasi input di Rust (jangan hanya percaya validasi frontend): trim string, harga/stok tidak negatif, field wajib tidak kosong.
+- Struct yang dikirim ke FE memakai `#[serde(rename_all = "camelCase")]`. Argumen command menggunakan snake_case di Rust dan camelCase/nama sama di sisi `invoke` sesuai aturan Tauri.
+- Setiap command baru harus didaftarkan di `generate_handler!` pada `lib.rs` dan modul didaftarkan di `commands/mod.rs`.
+- Jaga permission Tauri tetap minimal di `capabilities/default.json`. Jangan membuka akses filesystem luas tanpa kebutuhan jelas.
+
+### 5.4 Frontend
+- Gunakan alias `@/` untuk import dari `src`. Jangan menambahkan `baseUrl` ke `tsconfig.json`.
+- Semua pemanggilan `invoke` dibungkus di `features/<fitur>/api.ts` dengan tipe yang jelas. Komponen tidak memanggil `invoke` langsung.
+- Data dari backend dikelola dengan **TanStack Query** (query + mutation + invalidate). State UI/keranjang memakai **Zustand**. Hindari menyalin data server ke state lokal tanpa alasan.
+- Daftar panjang (produk, riwayat) wajib divirtualisasi dengan TanStack Virtual. Input pencarian memakai debounce.
+- Format uang lewat satu helper (`lib/money.ts`, `Intl.NumberFormat("id-ID", {style:"currency", currency:"IDR", maximumFractionDigits:0})`). Jangan memformat manual di banyak tempat.
+- TypeScript `strict` aktif. Jangan memakai `any`.
+- Komponen dipecah per fitur di `features/*`. Komponen generik masuk ke `components/`.
+
+### 5.5 UI/UX
+- Gaya: bersih, modern, konsisten. Gunakan shadcn/ui dan token warna/radius dari `globals.css`. Dukung mode terang dan gelap.
+- Target sentuh/klik besar (minimal 44px) pada layar kasir. Dukung **shortcut keyboard** dan **scanner barcode** (scanner bertindak sebagai keyboard: tangkap input cepat berakhiran Enter).
+- Layar kasir harus terasa instan: hindari animasi berat dan re-render besar.
+- Tampilkan umpan balik jelas (toast/sonner) untuk sukses dan gagal. Pesan dalam Bahasa Indonesia.
+- Layout minimal 1024x640 harus tetap rapi.
+
+### 5.6 Performa
+- Profil release Rust sudah/harus memakai optimasi ukuran (lihat bagian 4).
+- Hindari re-render berlebihan: pecah komponen, gunakan selector Zustand yang sempit, `useMemo`/`useCallback` hanya bila terukur perlu.
+- Jangan memblokir UI: pekerjaan berat dilakukan di Rust secara async.
+
+### 5.7 Cara bekerja
+- Kerjakan **satu tahap kecil per iterasi**, pastikan jalan, baru lanjut.
+- Sebelum menyatakan selesai, jalankan pemeriksaan (CMD, dari root project):
+  - `pnpm build` (menjalankan `tsc` lalu `vite build`)
+  - `cd src-tauri && cargo check` (dan `cargo clippy` bila tersedia), lalu `cd ..`
+  - `pnpm tauri dev` untuk uji manual fitur yang diubah
+- Perubahan kode diserahkan sebagai **file lengkap** (isi penuh file, lengkap dengan path-nya), bukan potongan yang harus disisipkan manual.
+- Jangan membuat ulang atau menimpa file/folder yang sudah ada tanpa memeriksanya dulu.
+- Jika ada keputusan yang belum jelas (lihat bagian 7), **tanyakan ke pengguna**, jangan menebak.
+- Setelah selesai satu tahap: centang di **Status Pengerjaan** dan tambahkan baris di **Changelog**.
+- Jangan commit/push tanpa diminta. Jangan menyimpan rahasia (kunci, kredensial) di repo.
+
+### 5.8 Perintah (Windows)
+```cmd
+:: install dependency frontend
+pnpm install
+:: jalankan mode dev
+pnpm tauri dev
+:: build installer (hasil di src-tauri\target\release\bundle\)
+pnpm tauri build
+:: tambah komponen shadcn
+pnpm dlx shadcn@latest add <nama-komponen>
+:: tambah crate Rust
+cd src-tauri && cargo add <crate> && cd ..
+```
+Catatan: build Rust pertama lama (compile SQLite dan dependency). Jangan taruh project di dalam OneDrive; kecualikan folder `target` dari scan antivirus bila build lambat.
+
+---
+
+## 6. Tugas Berikutnya (detail): `create_transaction`
+
+Tujuan: satu command Rust yang menyimpan transaksi penjualan secara atomik.
+
+Spesifikasi:
+- Input (camelCase dari FE): daftar item (`productId`, `qty`), `discount` (integer, default 0), `paid` (integer), `paymentMethod` (default `"cash"`).
+- Semua dalam **satu SQL transaction**:
+  1. Ambil harga dan nama produk dari DB (jangan percaya harga dari frontend).
+  2. Validasi: keranjang tidak kosong, `qty > 0`, produk aktif, `discount >= 0`, `paid >= total`.
+  3. Hitung `subtotal`, `total = subtotal - discount`, `change_amount = paid - total` di Rust.
+  4. Buat `invoice_no` unik (usulan format `INV-YYYYMMDD-0001`, urut per hari).
+  5. Insert ke `transactions` dan `transaction_items` (simpan `product_name` dan `price` sebagai snapshot saat transaksi).
+  6. Kurangi `products.stock` sesuai qty.
+  7. Commit. Bila ada kegagalan di langkah mana pun, rollback seluruhnya.
+- Output: data transaksi lengkap beserta item-itemnya (untuk struk).
+- Tambahan: `list_transactions` (pagination, filter tanggal) dan `get_transaction(id)`.
+- Buat model baru di `models/transaction.rs`, logika di `services/transaction.rs`, query di `repositories/`, command di `commands/transactions.rs`, wrapper di `features/transactions/api.ts`.
+
+---
+
+## 7. Keputusan Terbuka (tanyakan ke pengguna sebelum mengimplementasikan)
+
+- Apakah stok boleh minus saat penjualan, atau transaksi ditolak jika stok kurang?
+- Metode pembayaran apa saja selain tunai (QRIS, transfer, kartu)?
+- Perlu pajak (PPN) dan/atau diskon per item?
+- Perlu login dan peran (kasir vs admin)?
+- Jenis printer struk (USB, serial/COM, Bluetooth yang dipasangkan lewat Windows, atau jaringan) dan lebar kertas (58mm/80mm)?
+- Apakah nanti ada banyak komputer kasir dalam satu toko (perlu sinkronisasi/server lokal/cloud) atau cukup satu PC?
+- Perlu data pelanggan/member dan program poin?
+
+---
+
+## 8. Catatan Penting dan Jebakan Umum
+
+- `error[E0583] file not found for module` berarti file `.rs` yang dideklarasikan di `mod.rs` belum ada atau salah nama/lokasi. Pastikan struktur di bagian 3 persis.
+- Jika muncul error `tauri_plugin_opener` tidak ditemukan, hapus `.plugin(tauri_plugin_opener::init())` di `lib.rs`.
+- TypeScript 6 menandai `baseUrl` deprecated. Jangan menambahkannya kembali.
+- SKU/barcode memiliki unique index (parsial, hanya jika tidak NULL). Duplikat akan memunculkan error DB. Idealnya pesannya diterjemahkan menjadi pesan ramah ("SKU sudah dipakai").
+- Data transaksi lama harus tetap valid walau produk diubah/dihapus: itu sebabnya item transaksi menyimpan snapshot `product_name` dan `price`, dan produk memakai soft delete.
+- Backup database = menyalin `pos.db` (aman dilakukan dengan `VACUUM INTO` atau saat tidak ada tulis). Sediakan fitur backup sebelum rilis.
+
+---
+
+## 9. Changelog
+
+- 2026-12-20: Setup awal selesai (Tauri v2 + React + TS, Tailwind v4, shadcn init, SQLite dengan migrasi, CRUD produk dasar, error handling terpusat). Dokumen ini dibuat.
