@@ -124,6 +124,7 @@ Catatan: saat ini `commands/products.rs` masih berisi SQL langsung. Itu boleh un
 - [ ] FASE 2 category/product/inventory backend — BELUM SELESAI; stock opname khusus dan verifikasi final masih dikerjakan.
 - [x] FASE 2 Tugas A — stock opname khusus selesai: movement `stock_opname`, physical stock tersimpan, ledger snapshot konsisten, hasil eksplisit dan atomik. Tugas B serta verifikasi cakupan penuh FASE 2 masih terbuka.
 - [x] FASE 2 Bagian B irisan 1 — tes category/product terpisah mencakup CRUD, delete, kategori aktif, SKU/barcode duplikat, validasi nilai, filter, sorting, pagination, dan kategori nonaktif. Bagian B irisan inventory/low-stock/migration masih terbuka.
+- [x] FASE 2 rekonstruksi LANGKAH 2 — tes kategori dan produk dibangun kembali; verifikasi 35/35 tes lulus. Tes inventory/transaction tetap terbuka dan FASE 2 BELUM SELESAI.
 - [x] Project Tauri v2 dibuat dengan template **React + TypeScript** (sebelumnya sempat Vanilla, sudah dibuat ulang).
 - [x] Tailwind CSS v4 terpasang dan terhubung ke Vite.
 - [x] shadcn/ui sudah di-`init` (alias `@` berfungsi).
@@ -282,3 +283,4 @@ Spesifikasi:
 - 2026-12-21: FASE 2 Bagian B irisan 1 selesai (category/product tests). `list_products` lama ditandai deprecated; gunakan `query_products` untuk pagination/filter. Verifikasi irisan: cargo test 14/14 lulus. Bagian B irisan 2–3 belum dikerjakan; FASE 2 tetap BELUM SELESAI. Warning clippy yang ada dicadangkan untuk Security Audit.
 - 2026-12-21: Dengan persetujuan pengguna dan sebelum rilis pertama, migration 0003 diperbaiki agar upgrade database berisi data lolos SQLite: `categories.updated_at` ditambahkan dengan default konstan lalu di-backfill dari `created_at`. Repository create kategori mengisi `updated_at` saat ini secara eksplisit. FASE 2 tetap BELUM SELESAI.
 - 2026-12-21: Rekonstruksi tes dimulai kembali pada `repositories/tests/`. Langkah 1 BELUM SELESAI: tes upgrade dengan data lama menemukan migration 0003 gagal di SQLite saat tabel `categories` berisi baris (`Cannot add a column with non-constant default`). Kode produksi/migrasi tidak diubah; pekerjaan dihentikan untuk peninjauan bug.
+- 2026-12-21: Koreksi catatan rekonstruksi: Langkah 1 diterima setelah migration 0003 diperbaiki. LANGKAH 2 selesai untuk tes category/product, total suite 35 tes lulus; inventory/transaction masih terbuka dan FASE 2 tetap BELUM SELESAI.
