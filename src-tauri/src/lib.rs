@@ -2,6 +2,8 @@ mod commands;
 mod db;
 mod error;
 mod models;
+mod repositories;
+mod services;
 mod state;
 
 use state::AppState;
@@ -23,8 +25,27 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::products::list_products,
+            commands::products::query_products,
+            commands::products::get_product_stock,
+            commands::products::low_stock_products,
+            commands::products::stock_in,
+            commands::products::stock_out,
             commands::products::create_product,
+            commands::products::get_product,
+            commands::products::update_product,
+            commands::products::adjust_stock,
+            commands::products::stock_opname,
+            commands::products::inventory_history,
             commands::products::delete_product,
+            commands::categories::create_category,
+            commands::categories::list_categories,
+            commands::categories::query_categories,
+            commands::categories::get_category,
+            commands::categories::update_category,
+            commands::categories::delete_category,
+            commands::transactions::create_transaction,
+            commands::transactions::get_transaction,
+            commands::transactions::list_transactions,
         ])
         .run(tauri::generate_context!())
         .expect("gagal menjalankan aplikasi Tauri");

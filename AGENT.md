@@ -117,6 +117,13 @@ Catatan: saat ini `commands/products.rs` masih berisi SQL langsung. Itu boleh un
 ## 4. Status Pengerjaan
 
 ### Sudah selesai
+- [x] FASE 1 backend foundation: migrasi 0003 menetapkan `inventory_movements`, soft delete kategori, batas nilai, dan trigger integritas.
+- [x] Repository untuk category, product, inventory, transaction; service kategori dan validasi produk; transaksi memakai repository/ledger.
+- [x] Command kategori CRUD dan produk get/update/stock adjustment/inventory history didaftarkan di Tauri.
+- [x] Pengujian SQLite terisolasi untuk migrasi fresh, upgrade 0002→0003, constraint/FK/index, soft delete kategori, stok, dan invoice sequence konkuren.
+- [ ] FASE 2 category/product/inventory backend — BELUM SELESAI; stock opname khusus dan verifikasi final masih dikerjakan.
+- [x] FASE 2 Tugas A — stock opname khusus selesai: movement `stock_opname`, physical stock tersimpan, ledger snapshot konsisten, hasil eksplisit dan atomik. Tugas B serta verifikasi cakupan penuh FASE 2 masih terbuka.
+- [x] FASE 2 Bagian B irisan 1 — tes category/product terpisah mencakup CRUD, delete, kategori aktif, SKU/barcode duplikat, validasi nilai, filter, sorting, pagination, dan kategori nonaktif. Bagian B irisan inventory/low-stock/migration masih terbuka.
 - [x] Project Tauri v2 dibuat dengan template **React + TypeScript** (sebelumnya sempat Vanilla, sudah dibuat ulang).
 - [x] Tailwind CSS v4 terpasang dan terhubung ke Vite.
 - [x] shadcn/ui sudah di-`init` (alias `@` berfungsi).
@@ -137,14 +144,13 @@ Catatan: saat ini `commands/products.rs` masih berisi SQL langsung. Itu boleh un
 - [ ] Pengaturan jendela di `tauri.conf.json` (title "POS App", 1280x800, minimum 1024x640).
 - [ ] Komponen shadcn: `button input dialog table card select tabs badge sonner`.
 
-### Belum dikerjakan (urutan yang disarankan)
-1. [ ] Rapikan frontend: layout dengan sidebar, router, pisah ke `features/*`, hapus halaman tes.
-2. [ ] CRUD produk lengkap: update produk, kategori, penyesuaian stok, impor/ekspor.
-3. [ ] **`create_transaction` di Rust** (lihat bagian 6) beserta model, command, dan `api.ts`.
-4. [ ] Layar kasir: grid produk, keranjang (Zustand), input scanner barcode, dialog pembayaran.
-5. [ ] Riwayat transaksi dan laporan (harian/bulanan, produk terlaris).
-6. [ ] Cetak struk (ESC/POS), pengaturan printer.
-7. [ ] Backup/restore database, build installer, (opsional) auto-update.
+### Roadmap
+1. [x] FASE 1 — Backend foundation.
+2. [ ] FASE 2 — Category, product, dan inventory menu/porsi restoran (sedang dikerjakan).
+3. [ ] FASE 3 — Order Management & Kitchen Workflow: dine-in/takeaway, meja, catatan item, kode order, tambah item ke order terbuka, Pending → Preparing → Ready → Served; Order terpisah dari Payment.
+4. [ ] FASE 4 — Payment, Transaction & Receipt: pembayaran, diskon/pajak/service bila masuk V1, riwayat, struk pelanggan, tiket dapur, cetak ulang.
+5. [ ] Security Audit & Final Backend Verification.
+6. [ ] FASE 5 — Frontend; tidak dimulai sebelum audit dan verifikasi backend selesai.
 
 ---
 
@@ -208,6 +214,8 @@ Catatan: saat ini `commands/products.rs` masih berisi SQL langsung. Itu boleh un
 - Jika ada keputusan yang belum jelas (lihat bagian 7), **tanyakan ke pengguna**, jangan menebak.
 - Setelah selesai satu tahap: centang di **Status Pengerjaan** dan tambahkan baris di **Changelog**.
 - Jangan commit/push tanpa diminta. Jangan menyimpan rahasia (kunci, kredensial) di repo.
+- Dilarang menandai fase/tugas "selesai" di AGENT.md sebelum seluruh kriteria penerimaannya terpenuhi dan hasil perintah verifikasi (cargo test, cargo check, git diff --check) ditampilkan sebagai bukti. Jika ada yang belum, tulis "BELUM SELESAI" beserta daftar sisanya.
+- Dilarang memulai fase berikutnya sebelum fase sebelumnya disetujui pengguna.
 
 ### 5.8 Perintah (Windows)
 ```cmd
@@ -226,9 +234,9 @@ Catatan: build Rust pertama lama (compile SQLite dan dependency). Jangan taruh p
 
 ---
 
-## 6. Tugas Berikutnya (detail): `create_transaction`
+## 6. Tugas FASE 2: Category, Product & Menu Inventory
 
-Tujuan: satu command Rust yang menyimpan transaksi penjualan secara atomik.
+Selesaikan CRUD kategori/produk, search/filter/pagination, inventory movement stok menu/porsi, low-stock, dan stock opname khusus beserta tes SQLite terisolasi. Scope restoran V1 tidak mencakup bahan baku, resep/BOM, supplier, atau food costing.
 
 Spesifikasi:
 - Input (camelCase dari FE): daftar item (`productId`, `qty`), `discount` (integer, default 0), `paid` (integer), `paymentMethod` (default `"cash"`).
@@ -246,15 +254,11 @@ Spesifikasi:
 
 ---
 
-## 7. Keputusan Terbuka (tanyakan ke pengguna sebelum mengimplementasikan)
+## 7. Keputusan Terbuka
 
-- Apakah stok boleh minus saat penjualan, atau transaksi ditolak jika stok kurang?
-- Metode pembayaran apa saja selain tunai (QRIS, transfer, kartu)?
-- Perlu pajak (PPN) dan/atau diskon per item?
-- Perlu login dan peran (kasir vs admin)?
-- Jenis printer struk (USB, serial/COM, Bluetooth yang dipasangkan lewat Windows, atau jaringan) dan lebar kertas (58mm/80mm)?
-- Apakah nanti ada banyak komputer kasir dalam satu toko (perlu sinkronisasi/server lokal/cloud) atau cukup satu PC?
-- Perlu data pelanggan/member dan program poin?
+- Pajak/service charge dan diskon diputuskan sebelum FASE 4.
+- Jenis printer dan lebar kertas diputuskan sebelum implementasi cetak FASE 4.
+- Login/role, multi-terminal, serta member/poin belum termasuk scope V1 yang disetujui.
 
 ---
 
@@ -272,3 +276,7 @@ Spesifikasi:
 ## 9. Changelog
 
 - 2026-12-20: Setup awal selesai (Tauri v2 + React + TS, Tailwind v4, shadcn init, SQLite dengan migrasi, CRUD produk dasar, error handling terpusat). Dokumen ini dibuat.
+- 2026-12-21: FASE 1 backend foundation selesai. Ditambahkan migrasi 0003, repository/service kategori dan produk, inventory ledger atomik, test migrasi dan invoice concurrency. Commands: create/list/get/update/delete_category; list/create/get/update/delete_product; adjust_stock; inventory_history; create/list/get_transaction. Metode pembayaran yang didukung tetap cash, qris, transfer, card sesuai implementasi saat ini. Belum selesai: list product pagination/category filter/low-stock API; validasi tanggal kalender dan pencarian transaksi invoice; FASE 2 belum dimulai.
+- 2026-12-21: Koreksi status FASE 2 menjadi BELUM SELESAI. Inventory restoran V1 berarti stok menu/porsi; stock opname khusus masih harus diselesaikan. FASE 3 dan frontend belum dimulai.
+- 2026-12-21: FASE 2 Tugas A stock opname selesai. Migration 0006 rebuilds `inventory_movements` untuk mengizinkan `stock_opname`, mempertahankan ledger lama dan memulihkan index/triggers. Selisih nol tetap dicatat agar ada audit count meski stok tidak berubah. Tes opname positif/negatif/nol, validasi input, ledger, rollback, dan upgrade lolos; cargo test 5/5, cargo check dan clippy lulus; FASE 2 keseluruhan tetap BELUM SELESAI.
+- 2026-12-21: FASE 2 Bagian B irisan 1 selesai (category/product tests). `list_products` lama ditandai deprecated; gunakan `query_products` untuk pagination/filter. Verifikasi irisan: cargo test 14/14 lulus. Bagian B irisan 2–3 belum dikerjakan; FASE 2 tetap BELUM SELESAI. Warning clippy yang ada dicadangkan untuk Security Audit.
