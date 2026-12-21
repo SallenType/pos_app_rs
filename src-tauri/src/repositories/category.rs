@@ -10,7 +10,7 @@ pub async fn create(
     input: &NewCategory,
 ) -> AppResult<Category> {
     Ok(
-        sqlx::query_as("INSERT INTO categories (id,name) VALUES (?,?) RETURNING *")
+        sqlx::query_as("INSERT INTO categories (id,name,updated_at) VALUES (?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now')) RETURNING *")
             .bind(id)
             .bind(&input.name)
             .fetch_one(&mut **tx)

@@ -4,7 +4,10 @@ DROP INDEX idx_stock_movements_product_created;
 CREATE INDEX idx_inventory_movements_product_created ON inventory_movements(product_id, created_at);
 
 ALTER TABLE categories ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1));
-ALTER TABLE categories ADD COLUMN updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+-- SQLite rejects a non-constant ADD COLUMN default when categories already has rows.
+-- Backfill existing categories from their original creation timestamp.
+ALTER TABLE categories ADD COLUMN updated_at TEXT NOT NULL DEFAULT '';
+UPDATE categories SET updated_at = created_at;
 CREATE INDEX idx_categories_active_name ON categories(is_active, name);
 
 CREATE TRIGGER categories_validate_insert BEFORE INSERT ON categories

@@ -51,7 +51,9 @@ async fn sequential_upgrade_preserves_real_rows_and_product_stock() {
     sqlx::query("INSERT INTO inventory_movements (id, product_id, quantity_delta, reason, movement_type, stock_before, stock_after, physical_stock) VALUES ('mv-6','prod-1',0,'hitung ulang','stock_opname',17,17,17)")
         .execute(&pool).await.unwrap();
 
-    let category_name: String = sqlx::query_scalar("SELECT name FROM categories WHERE id='cat-1'")
+    let category_values: (String, String, String) = sqlx::query_as(
+        "SELECT name, created_at, updated_at FROM categories WHERE id='cat-1'",
+    )
         .fetch_one(&pool).await.unwrap();
     let product_values: (String, i64, i64, i64) = sqlx::query_as(
         "SELECT name, price, cost, stock FROM products WHERE id='prod-1'",
@@ -62,7 +64,8 @@ async fn sequential_upgrade_preserves_real_rows_and_product_stock() {
     let legacy_rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM inventory_movements WHERE id IN ('mv-2','mv-3','mv-4','mv-5')")
         .fetch_one(&pool).await.unwrap();
 
-    assert_eq!(category_name, "Makanan");
+    assert_eq!(category_values.0, "Makanan");
+    assert_eq!(category_values.1, category_values.2);
     assert_eq!(product_values, ("Nasi Goreng".into(), 25000, 12000, 17));
     assert_eq!(transaction_values, ("INV-1".into(), 25000, 25000));
     assert_eq!(legacy_rows, 4);

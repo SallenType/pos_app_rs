@@ -164,7 +164,7 @@ Catatan: saat ini `commands/products.rs` masih berisi SQL langsung. Itu boleh un
 
 ### 5.2 Database dan uang
 - **Uang selalu INTEGER** (rupiah utuh, tipe `i64` di Rust, `number` di TS). Dilarang memakai float/REAL untuk uang.
-- **Jangan mengedit migrasi yang sudah ada.** Perubahan skema selalu lewat file baru: `0002_nama.sql`, `0003_...`. (Saat development, boleh menghapus `pos.db` untuk mulai dari nol.)
+- **Migrasi tidak boleh diedit setelah dipakai di database nyata. Sebelum rilis pertama, perbaikan migrasi hanya boleh dengan persetujuan pengguna dan database development direset.** Perubahan skema setelah migrasi dipakai pada database nyata selalu lewat file migrasi baru.
 - ID memakai UUID (TEXT). Waktu disimpan sebagai TEXT ISO 8601 UTC.
 - Penghapusan data master (produk, pelanggan) memakai **soft delete** (`is_active = 0`), supaya riwayat transaksi tidak rusak.
 - Operasi yang mengubah beberapa tabel sekaligus (transaksi + item + stok) **wajib dalam satu SQL transaction** (`pool.begin()` ... `commit()`). Jika gagal, rollback total.
@@ -280,4 +280,5 @@ Spesifikasi:
 - 2026-12-21: Koreksi status FASE 2 menjadi BELUM SELESAI. Inventory restoran V1 berarti stok menu/porsi; stock opname khusus masih harus diselesaikan. FASE 3 dan frontend belum dimulai.
 - 2026-12-21: FASE 2 Tugas A stock opname selesai. Migration 0006 rebuilds `inventory_movements` untuk mengizinkan `stock_opname`, mempertahankan ledger lama dan memulihkan index/triggers. Selisih nol tetap dicatat agar ada audit count meski stok tidak berubah. Tes opname positif/negatif/nol, validasi input, ledger, rollback, dan upgrade lolos; cargo test 5/5, cargo check dan clippy lulus; FASE 2 keseluruhan tetap BELUM SELESAI.
 - 2026-12-21: FASE 2 Bagian B irisan 1 selesai (category/product tests). `list_products` lama ditandai deprecated; gunakan `query_products` untuk pagination/filter. Verifikasi irisan: cargo test 14/14 lulus. Bagian B irisan 2–3 belum dikerjakan; FASE 2 tetap BELUM SELESAI. Warning clippy yang ada dicadangkan untuk Security Audit.
+- 2026-12-21: Dengan persetujuan pengguna dan sebelum rilis pertama, migration 0003 diperbaiki agar upgrade database berisi data lolos SQLite: `categories.updated_at` ditambahkan dengan default konstan lalu di-backfill dari `created_at`. Repository create kategori mengisi `updated_at` saat ini secara eksplisit. FASE 2 tetap BELUM SELESAI.
 - 2026-12-21: Rekonstruksi tes dimulai kembali pada `repositories/tests/`. Langkah 1 BELUM SELESAI: tes upgrade dengan data lama menemukan migration 0003 gagal di SQLite saat tabel `categories` berisi baris (`Cannot add a column with non-constant default`). Kode produksi/migrasi tidak diubah; pekerjaan dihentikan untuk peninjauan bug.
