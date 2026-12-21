@@ -88,7 +88,7 @@ pub async fn adjust_stock(
     delta: i64,
     reason: String,
 ) -> AppResult<Product> {
-    adjust_stock_inner(&state, &id, delta, reason, "stock_adjustment").await
+    adjust_stock_inner(&state.db, &id, delta, reason, "stock_adjustment").await
 }
 #[tauri::command]
 pub async fn stock_opname(
@@ -109,7 +109,7 @@ pub async fn stock_in(
     if quantity <= 0 {
         return Err(AppError::Validation("Jumlah harus lebih dari nol".into()));
     }
-    adjust_stock_inner(&state, &id, quantity, reason, "stock_in").await
+    adjust_stock_inner(&state.db, &id, quantity, reason, "stock_in").await
 }
 #[tauri::command]
 pub async fn stock_out(
@@ -124,10 +124,10 @@ pub async fn stock_out(
     let delta = quantity
         .checked_neg()
         .ok_or_else(|| AppError::Validation("Jumlah melebihi batas".into()))?;
-    adjust_stock_inner(&state, &id, delta, reason, "stock_out").await
+    adjust_stock_inner(&state.db, &id, delta, reason, "stock_out").await
 }
-async fn adjust_stock_inner(
-    state: &State<'_, AppState>,
+pub(crate) async fn adjust_stock_inner(
+    db: &sqlx::SqlitePool,
     id: &str,
     delta: i64,
     reason: String,
@@ -139,7 +139,10 @@ async fn adjust_stock_inner(
             "Jumlah atau alasan penyesuaian stok tidak valid".into(),
         ));
     }
-    let mut tx = state.db.begin().await?;
+    let mut tx = db.begin().await?;
+    sqlx::query("UPDATE transaction_sequence_lock SET value=value WHERE id=1")
+        .execute(&mut *tx)
+        .await?;
     crate::repositories::inventory::record_as(&mut tx, id, delta, reason, movement_type).await?;
     let p = crate::repositories::product::get_in_tx(&mut tx, id)
         .await?

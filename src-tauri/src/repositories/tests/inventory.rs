@@ -1,7 +1,7 @@
 use super::common::{create_category, create_product, migrated_pool};
 use crate::{
     error::AppError,
-    models::product::NewProduct,
+    models::{product::NewProduct, transaction::{NewTransaction, NewTransactionItem}},
     repositories::inventory,
     services,
 };
@@ -687,4 +687,181 @@ async fn inventory_get_product_stock_returns_current_stock_and_threshold() {
     let (stock, threshold) = services::product::stock(&pool, &id).await.unwrap();
 
     assert_eq!((stock, threshold), (7, 4));
+}
+
+async fn concurrent_stock_product(pool: &sqlx::SqlitePool) -> String {
+    services::product::create(
+        pool,
+        NewProduct {
+            name: "Menu konkurensi".into(),
+            sku: None,
+            barcode: None,
+            price: 1000,
+            cost: Some(500),
+            stock: Some(100),
+            low_stock_threshold: Some(5),
+            category_id: None,
+        },
+    )
+    .await
+    .unwrap()
+    .id
+}
+
+async fn assert_concurrent_ledger_chain(pool: &sqlx::SqlitePool, product_id: &str) {
+    let rows: Vec<(i64, i64)> = sqlx::query_as(
+        "SELECT stock_before,stock_after FROM inventory_movements \
+         WHERE product_id=? ORDER BY rowid",
+    )
+    .bind(product_id)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    let current: i64 = sqlx::query_scalar("SELECT stock FROM products WHERE id=?")
+        .bind(product_id)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    for pair in rows.windows(2) {
+        assert_eq!(pair[1].0, pair[0].1);
+        assert!(pair[1].0 >= 0 && pair[1].1 >= 0);
+    }
+    assert_eq!(rows.last().unwrap().1, current);
+}
+
+#[sqlx::test]
+async fn stock_out_and_checkout_race_is_serialized_for_twenty_rounds() {
+    let (pool, path) = super::transaction::concurrent_pool().await;
+    let product_id = concurrent_stock_product(&pool).await;
+    for _round in 0..20 {
+        let stock_pool = pool.clone();
+        let stock_id = product_id.clone();
+        let sale_pool = pool.clone();
+        let sale_id = product_id.clone();
+        let stock_out = sqlx::__rt::spawn(async move {
+            crate::commands::products::adjust_stock_inner(
+                &stock_pool,
+                &stock_id,
+                -1,
+                "keluar bersamaan".into(),
+                "stock_out",
+            )
+            .await
+        });
+        let checkout = sqlx::__rt::spawn(async move {
+            services::transaction::create(
+                &sale_pool,
+                NewTransaction {
+                    items: vec![NewTransactionItem {
+                        product_id: sale_id,
+                        qty: 1,
+                    }],
+                    discount: 0,
+                    paid: 1000,
+                    payment_method: "cash".into(),
+                },
+            )
+            .await
+        });
+        stock_out.await.unwrap();
+        checkout.await.unwrap();
+    }
+
+    assert_concurrent_ledger_chain(&pool, &product_id).await;
+    let stock: i64 = sqlx::query_scalar("SELECT stock FROM products WHERE id=?")
+        .bind(&product_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(stock, 60);
+    super::transaction::remove_database(pool, &path).await;
+}
+
+#[sqlx::test]
+async fn stock_in_and_opname_race_is_serialized_for_twenty_rounds() {
+    let (pool, path) = super::transaction::concurrent_pool().await;
+    let product_id = concurrent_stock_product(&pool).await;
+    for _round in 0..20 {
+        let physical_stock: i64 = sqlx::query_scalar("SELECT stock FROM products WHERE id=?")
+            .bind(&product_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let stock_pool = pool.clone();
+        let stock_id = product_id.clone();
+        let count_pool = pool.clone();
+        let count_id = product_id.clone();
+        let stock_in = sqlx::__rt::spawn(async move {
+            crate::commands::products::adjust_stock_inner(
+                &stock_pool,
+                &stock_id,
+                1,
+                "masuk bersamaan".into(),
+                "stock_in",
+            )
+            .await
+        });
+        let opname = sqlx::__rt::spawn(async move {
+            services::product::stock_opname(
+                &count_pool,
+                &count_id,
+                physical_stock,
+                "opname bersamaan",
+            )
+            .await
+        });
+        stock_in.await.unwrap();
+        opname.await.unwrap();
+    }
+
+    assert_concurrent_ledger_chain(&pool, &product_id).await;
+    super::transaction::remove_database(pool, &path).await;
+}
+
+#[sqlx::test]
+async fn adjustment_and_checkout_race_is_serialized_for_twenty_rounds() {
+    let (pool, path) = super::transaction::concurrent_pool().await;
+    let product_id = concurrent_stock_product(&pool).await;
+    for _round in 0..20 {
+        let adjustment_pool = pool.clone();
+        let adjustment_id = product_id.clone();
+        let sale_pool = pool.clone();
+        let sale_id = product_id.clone();
+        let adjustment = sqlx::__rt::spawn(async move {
+            crate::commands::products::adjust_stock_inner(
+                &adjustment_pool,
+                &adjustment_id,
+                1,
+                "koreksi bersamaan".into(),
+                "stock_adjustment",
+            )
+            .await
+        });
+        let checkout = sqlx::__rt::spawn(async move {
+            services::transaction::create(
+                &sale_pool,
+                NewTransaction {
+                    items: vec![NewTransactionItem {
+                        product_id: sale_id,
+                        qty: 1,
+                    }],
+                    discount: 0,
+                    paid: 1000,
+                    payment_method: "cash".into(),
+                },
+            )
+            .await
+        });
+        adjustment.await.unwrap();
+        checkout.await.unwrap();
+    }
+
+    assert_concurrent_ledger_chain(&pool, &product_id).await;
+    let stock: i64 = sqlx::query_scalar("SELECT stock FROM products WHERE id=?")
+        .bind(&product_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(stock, 100);
+    super::transaction::remove_database(pool, &path).await;
 }

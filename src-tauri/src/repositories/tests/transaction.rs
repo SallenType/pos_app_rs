@@ -251,7 +251,7 @@ async fn transaction_invoice_numbers_are_unique_and_sequential() {
     assert_eq!(sequence, vec![1, 2, 3]);
 }
 
-async fn concurrent_pool() -> (sqlx::SqlitePool, std::path::PathBuf) {
+pub(super) async fn concurrent_pool() -> (sqlx::SqlitePool, std::path::PathBuf) {
     use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
     use std::time::Duration;
 
@@ -273,7 +273,7 @@ async fn concurrent_pool() -> (sqlx::SqlitePool, std::path::PathBuf) {
     (pool, path)
 }
 
-async fn remove_database(pool: sqlx::SqlitePool, path: &std::path::Path) {
+pub(super) async fn remove_database(pool: sqlx::SqlitePool, path: &std::path::Path) {
     pool.close().await;
     let _ = std::fs::remove_file(path);
 }
@@ -444,11 +444,31 @@ async fn transaction_list_rejects_invalid_date_format_and_reversed_range() {
 }
 
 #[sqlx::test]
-#[ignore = "bug: transaction list validates YYYY-MM-DD shape but accepts impossible calendar dates"]
 async fn transaction_list_rejects_impossible_calendar_date() {
     let pool = migrated_pool().await;
+    for date in ["2025-02-30", "2025-13-01", "2025-04-31", "2025-02-29"] {
+        assert!(matches!(
+            transaction::list(&pool, 1, 20, Some(date.into()), None).await,
+            Err(AppError::Validation(_))
+        ), "date should be rejected: {date}");
+    }
+}
+
+#[sqlx::test]
+async fn transaction_list_accepts_february_twenty_ninth_in_leap_years() {
+    let pool = migrated_pool().await;
+    for date in ["2024-02-29", "2000-02-29"] {
+        assert!(transaction::list(&pool, 1, 20, Some(date.into()), None)
+            .await
+            .is_ok(), "date should be accepted: {date}");
+    }
+}
+
+#[sqlx::test]
+async fn transaction_list_rejects_february_twenty_ninth_in_century_non_leap_year() {
+    let pool = migrated_pool().await;
     assert!(matches!(
-        transaction::list(&pool, 1, 20, Some("2025-02-30".into()), None).await,
+        transaction::list(&pool, 1, 20, Some("1900-02-29".into()), None).await,
         Err(AppError::Validation(_))
     ));
 }
