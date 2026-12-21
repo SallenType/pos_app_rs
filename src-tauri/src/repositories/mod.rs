@@ -1,4 +1,5 @@
 pub mod category;
+pub mod dining_table;
 pub mod inventory;
 pub mod product;
 #[cfg(test)]

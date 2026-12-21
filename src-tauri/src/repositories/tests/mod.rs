@@ -14,3 +14,5 @@ mod transaction;
 mod orders_schema;
 #[cfg(test)]
 mod ledger_orders;
+#[cfg(test)]
+mod dining_table;

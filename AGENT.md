@@ -149,7 +149,7 @@ Catatan: saat ini `commands/products.rs` masih berisi SQL langsung. Itu boleh un
 ### Roadmap
 1. [x] FASE 1 — Backend foundation.
 2. [x] FASE 2 — Category, product, dan inventory menu/porsi restoran (SELESAI 2026-12-21).
-3. [ ] FASE 3 — SEDANG DIKERJAKAN; desain disetujui, Langkah 3.1a dan 3.1b selesai. Cakupan: Order Management & Kitchen Workflow; Order terpisah dari Payment.
+3. [ ] FASE 3 — SEDANG DIKERJAKAN; desain disetujui, Langkah 3.1a, 3.1b, dan 3.2 selesai. Cakupan: Order Management & Kitchen Workflow; Order terpisah dari Payment.
 4. [ ] FASE 4 — Payment, Transaction & Receipt: pembayaran, diskon/pajak/service bila masuk V1, riwayat, struk pelanggan, tiket dapur, cetak ulang.
 5. [ ] Security Audit & Final Backend Verification.
 6. [ ] FASE 5 — Frontend; tidak dimulai sebelum audit dan verifikasi backend selesai.
@@ -160,6 +160,7 @@ Catatan: saat ini `commands/products.rs` masih berisi SQL langsung. Itu boleh un
 - [ ] FASE 3 — BELUM SELESAI; desain disetujui, Langkah 3.1a dan 3.1b selesai. `FASE_3_DESAIN.md` menjadi rujukan implementasi.
 - [x] 3.1a selesai: migration 0007, model Rust, serta 8 tes schema lulus.
 - [x] 3.1b selesai: migration 0008 rebuild ledger untuk movement order; 12 tes schema/ledger lulus.
+- [x] 3.2 selesai: CRUD dasar meja, pencarian/filter/sort/pagination, proteksi meja ber-order terbuka, lima command terdaftar, dan tes race 20 putaran lulus.
 - Keputusan V1: zona waktu OS mesin aplikasi adalah zona bisnis untuk tanggal kode order; timestamp tersimpan tetap UTC.
 - Keputusan V1: pembatalan item berstatus `served` ditolak.
 - Keputusan V1: saat order dibatalkan, subtotal dibekukan pada nilai saat pembatalan dan `line_total` tetap tersimpan. Invarian subtotal terhadap jumlah line item non-cancelled hanya berlaku untuk order yang belum cancelled.
@@ -307,3 +308,4 @@ Spesifikasi:
 - 2026-12-21: Desain FASE 3 disetujui. Dicatat keputusan zona bisnis mengikuti zona waktu OS, item served tidak dapat dibatalkan, dan subtotal order cancelled dibekukan saat pembatalan. Langkah 3.1a dimulai; FASE 3 tetap BELUM SELESAI.
 - 2026-12-21: Langkah 3.1a selesai. Migration 0007 menambahkan enam tabel order/meja, index termasuk unique partial satu order terbuka per meja, dan trigger immutable untuk kedua history. Model Rust dengan serde camelCase dan konversi enum aman ditambahkan. Delapan tes schema termasuk upgrade 0002→0007 menjaga data lama dan membuktikan schema/data `inventory_movements` tidak berubah. Suite 91/91 lulus; 3.1b belum dimulai dan FASE 3 tetap BELUM SELESAI.
 - 2026-12-21: Langkah 3.1b selesai. Migration 0008 rebuild `inventory_movements`, menambahkan `order_add`/`order_cancel_restore`, FK order dan item, aturan tanda/keberadaan FK, indeks order, dan unique partial restore per item. Empat trigger lama dipasang kembali. Dua belas tes mencakup upgrade dengan enam movement type lama yang identik sebelum/sesudah, index/trigger, FK, delta, immutability, dan rantai ledger. Suite 103/103 lulus; FASE 3 tetap BELUM SELESAI.
+- 2026-12-21: Langkah 3.2 selesai. Ditambahkan alur repository→service→command untuk dining tables, `hasOpenOrder`, label trim/unik case-insensitive, status aktif, pencarian/filter/sorting allowlist/pagination, dan serialisasi write lewat `transaction_sequence_lock`. Lima command meja didaftarkan. Empat belas tes baru lulus termasuk balapan deactivation vs create-open-order selama 20 putaran; suite 117/117 lulus. FASE 3 tetap BELUM SELESAI.
