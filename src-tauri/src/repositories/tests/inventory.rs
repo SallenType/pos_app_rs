@@ -577,7 +577,6 @@ async fn inventory_low_stock_includes_threshold_and_below_excludes_above_and_ina
 }
 
 #[sqlx::test]
-#[ignore = "bug: product page low_stock=true includes inactive products when status is None"]
 async fn inventory_low_stock_query_without_status_excludes_inactive_products() {
     let pool = migrated_pool().await;
     create_category(&pool, "cat-low", "Kategori").await;
@@ -604,6 +603,75 @@ async fn inventory_low_stock_query_without_status_excludes_inactive_products() {
     .unwrap();
 
     assert_eq!(result.total, 0);
+}
+
+#[sqlx::test]
+async fn inventory_low_stock_query_explicit_inactive_status_returns_inactive_products() {
+    let pool = migrated_pool().await;
+    create_category(&pool, "cat-low", "Kategori").await;
+    sqlx::query(
+        "INSERT INTO products(id,category_id,name,sku,price,cost,stock,low_stock_threshold,is_active) \
+         VALUES('low-inactive','cat-low','Nonaktif','SKU-low-inactive',1000,500,1,3,0)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let result = services::product::page(
+        &pool,
+        None,
+        None,
+        Some(false),
+        1,
+        20,
+        "stock".into(),
+        true,
+        true,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(result.total, 1);
+    assert_eq!(result.items[0].id, "low-inactive");
+}
+
+#[sqlx::test]
+async fn inventory_non_low_stock_query_without_status_still_returns_active_and_inactive() {
+    let pool = migrated_pool().await;
+    create_category(&pool, "cat-status", "Kategori").await;
+    for (id, name, active) in [
+        ("status-active", "Aktif", 1),
+        ("status-inactive", "Nonaktif", 0),
+    ] {
+        sqlx::query(
+            "INSERT INTO products(id,category_id,name,sku,price,cost,stock,low_stock_threshold,is_active) \
+             VALUES(?,?,?, ?,1000,500,1,3,?)",
+        )
+        .bind(id)
+        .bind("cat-status")
+        .bind(name)
+        .bind(format!("SKU-{id}"))
+        .bind(active)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    let result = services::product::page(
+        &pool,
+        None,
+        None,
+        None,
+        1,
+        20,
+        "name".into(),
+        true,
+        false,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(result.total, 2);
 }
 
 #[sqlx::test]

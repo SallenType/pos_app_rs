@@ -46,6 +46,11 @@ pub async fn page(
     ascending: bool,
     low_stock: bool,
 ) -> AppResult<(Vec<Product>, i64)> {
+    let status = if low_stock && status.is_none() {
+        Some(true)
+    } else {
+        status
+    };
     let order = match sort {
         "price" => "price",
         "stock" => "stock",
