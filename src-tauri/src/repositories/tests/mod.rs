@@ -15,6 +15,8 @@ mod orders_schema;
 #[cfg(test)]
 mod ledger_orders;
 #[cfg(test)]
+mod order_workflow;
+#[cfg(test)]
 mod dining_table;
 #[cfg(test)]
 mod orders;

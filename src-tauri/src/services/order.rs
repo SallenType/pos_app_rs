@@ -219,3 +219,105 @@ pub async fn add_item(
     tx.commit().await?;
     Ok(detail)
 }
+
+pub async fn transition_status(
+    db: &sqlx::SqlitePool,
+    order_id: &str,
+    to_status: &str,
+    timestamp_utc: &str,
+) -> AppResult<OrderDetail> {
+    let target = OrderStatus::try_from(to_status)
+        .map_err(|_| AppError::Validation("Status tujuan pesanan tidak dikenal".into()))?;
+    let mut tx = db.begin().await?;
+    acquire_write_lock(&mut tx).await?;
+    let current: Option<(String, Option<String>)> = sqlx::query_as(
+        "SELECT status,closed_at FROM orders WHERE id=?",
+    )
+    .bind(order_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let (current_status, closed_at) = current
+        .ok_or_else(|| AppError::NotFound("Pesanan tidak ditemukan".into()))?;
+    if closed_at.is_some() || current_status == "cancelled" {
+        return Err(AppError::Validation("Pesanan sudah ditutup dan statusnya tidak dapat diubah".into()));
+    }
+    let expected = match current_status.as_str() {
+        "pending" => OrderStatus::Preparing,
+        "preparing" => OrderStatus::Ready,
+        "ready" => OrderStatus::Served,
+        _ => return Err(AppError::Validation("Transisi status pesanan tidak valid".into())),
+    };
+    if target != expected {
+        return Err(AppError::Validation(format!(
+            "Status pesanan hanya dapat maju dari {current_status} ke {expected}"
+        )));
+    }
+    if current_status == "pending" {
+        let active_items: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM order_items WHERE order_id=? AND status!='cancelled'",
+        )
+        .bind(order_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if active_items == 0 {
+            return Err(AppError::Validation("Pesanan belum memiliki item".into()));
+        }
+    }
+    if target == OrderStatus::Served {
+        let unfinished: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM order_items WHERE order_id=? AND status IN ('pending','preparing')",
+        )
+        .bind(order_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if unfinished > 0 {
+            return Err(AppError::Validation(
+                "Pesanan belum dapat disajikan: masih ada item pending atau preparing".into(),
+            ));
+        }
+    }
+    repo::transition_status(&mut tx, order_id, &current_status, target.as_str(), timestamp_utc).await?;
+    let detail = repo::get_in_transaction(&mut tx, order_id)
+        .await?.ok_or_else(|| AppError::NotFound("Pesanan tidak ditemukan".into()))?;
+    tx.commit().await?;
+    Ok(detail)
+}
+
+pub async fn cancel(
+    db: &sqlx::SqlitePool,
+    order_id: &str,
+    reason: Option<String>,
+    timestamp_utc: &str,
+) -> AppResult<OrderDetail> {
+    let reason = reason.map(|value| value.trim().to_owned()).filter(|value| !value.is_empty());
+    if reason.as_ref().is_some_and(|value| value.chars().count() > 200) {
+        return Err(AppError::Validation("Alasan pembatalan maksimal 200 karakter".into()));
+    }
+    let mut tx = db.begin().await?;
+    acquire_write_lock(&mut tx).await?;
+    let current: Option<(String, Option<String>)> = sqlx::query_as(
+        "SELECT status,closed_at FROM orders WHERE id=?",
+    )
+    .bind(order_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let (current_status, closed_at) = current
+        .ok_or_else(|| AppError::NotFound("Pesanan tidak ditemukan".into()))?;
+    if closed_at.is_some() || current_status == "cancelled" {
+        return Err(AppError::Validation("Pesanan sudah ditutup atau dibatalkan".into()));
+    }
+    match current_status.as_str() {
+        "pending" => {}
+        "preparing" | "ready" if reason.is_none() => {
+            return Err(AppError::Validation("Alasan pembatalan wajib diisi".into()));
+        }
+        "preparing" | "ready" => {}
+        "served" => return Err(AppError::Validation("Pesanan yang sudah served tidak dapat dibatalkan".into())),
+        _ => return Err(AppError::Validation("Status pesanan tidak dapat dibatalkan".into())),
+    }
+    repo::cancel_order(&mut tx, order_id, &current_status, reason.as_deref(), timestamp_utc).await?;
+    let detail = repo::get_in_transaction(&mut tx, order_id)
+        .await?.ok_or_else(|| AppError::NotFound("Pesanan tidak ditemukan".into()))?;
+    tx.commit().await?;
+    Ok(detail)
+}

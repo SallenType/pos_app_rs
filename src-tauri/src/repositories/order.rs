@@ -2,7 +2,7 @@ use crate::{
     error::{AppError, AppResult},
     models::order::{
         Order, OrderDetail, OrderItem, OrderItemStatus, OrderListItem, OrderStatus,
-        OrderStatusHistory, OrderType,
+        OrderItemStatusHistory, OrderStatusHistory, OrderType,
     },
 };
 use sqlx::{AssertSqlSafe, FromRow, Sqlite, SqliteConnection, SqlitePool, Transaction};
@@ -57,6 +57,16 @@ struct OrderItemRow {
 struct OrderStatusHistoryRow {
     id: String,
     order_id: String,
+    from_status: Option<String>,
+    to_status: String,
+    reason: Option<String>,
+    changed_at: String,
+}
+
+#[derive(FromRow)]
+struct OrderItemStatusHistoryRow {
+    id: String,
+    order_item_id: String,
     from_status: Option<String>,
     to_status: String,
     reason: Option<String>,
@@ -132,6 +142,20 @@ fn history_from_row(row: OrderStatusHistoryRow) -> AppResult<OrderStatusHistory>
             .map_err(|_| AppError::Validation("Riwayat status pesanan tidak valid".into()))?,
         to_status: OrderStatus::try_from(row.to_status.as_str())
             .map_err(|_| AppError::Validation("Riwayat status pesanan tidak valid".into()))?,
+        reason: row.reason,
+        changed_at: row.changed_at,
+    })
+}
+
+fn item_history_from_row(row: OrderItemStatusHistoryRow) -> AppResult<OrderItemStatusHistory> {
+    Ok(OrderItemStatusHistory {
+        id: row.id,
+        order_item_id: row.order_item_id,
+        from_status: row.from_status.as_deref()
+            .map(OrderItemStatus::try_from).transpose()
+            .map_err(|_| AppError::Validation("Riwayat status item pesanan tidak valid".into()))?,
+        to_status: OrderItemStatus::try_from(row.to_status.as_str())
+            .map_err(|_| AppError::Validation("Riwayat status item pesanan tidak valid".into()))?,
         reason: row.reason,
         changed_at: row.changed_at,
     })
@@ -264,6 +288,157 @@ pub async fn add_item(
     Ok(())
 }
 
+pub async fn transition_status(
+    tx: &mut Transaction<'_, Sqlite>,
+    order_id: &str,
+    from_status: &str,
+    to_status: &str,
+    timestamp_utc: &str,
+) -> AppResult<()> {
+    let item_from = match to_status {
+        "preparing" => "pending",
+        "ready" => "preparing",
+        "served" => "ready",
+        _ => return Err(AppError::Validation("Status tujuan pesanan tidak valid".into())),
+    };
+    let item_ids: Vec<String> = sqlx::query_scalar(
+        "SELECT id FROM order_items WHERE order_id=? AND status=? ORDER BY created_at,id",
+    )
+    .bind(order_id)
+    .bind(item_from)
+    .fetch_all(&mut **tx)
+    .await?;
+    for item_id in item_ids {
+        sqlx::query("UPDATE order_items SET status=? WHERE id=? AND status=?")
+            .bind(to_status)
+            .bind(&item_id)
+            .bind(item_from)
+            .execute(&mut **tx)
+            .await?;
+        sqlx::query(
+            "INSERT INTO order_item_status_history(id,order_item_id,from_status,to_status,changed_at) \
+             VALUES(?,?,?,?,?)",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(item_id)
+        .bind(item_from)
+        .bind(to_status)
+        .bind(timestamp_utc)
+        .execute(&mut **tx)
+        .await?;
+    }
+    let changed = sqlx::query(
+        "UPDATE orders SET status=?,updated_at=? WHERE id=? AND status=? AND closed_at IS NULL",
+    )
+    .bind(to_status)
+    .bind(timestamp_utc)
+    .bind(order_id)
+    .bind(from_status)
+    .execute(&mut **tx)
+    .await?;
+    if changed.rows_affected() != 1 {
+        return Err(AppError::Validation("Status pesanan berubah; silakan muat ulang".into()));
+    }
+    sqlx::query(
+        "INSERT INTO order_status_history(id,order_id,from_status,to_status,changed_at) VALUES(?,?,?,?,?)",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(order_id)
+    .bind(from_status)
+    .bind(to_status)
+    .bind(timestamp_utc)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+pub async fn cancel_order(
+    tx: &mut Transaction<'_, Sqlite>,
+    order_id: &str,
+    from_status: &str,
+    reason: Option<&str>,
+    timestamp_utc: &str,
+) -> AppResult<()> {
+    let order_code: String = sqlx::query_scalar("SELECT order_code FROM orders WHERE id=?")
+        .bind(order_id)
+        .fetch_one(&mut **tx)
+        .await?;
+    let item_rows: Vec<(String,String,i64,String)> = sqlx::query_as(
+        "SELECT id,product_id,qty,status FROM order_items WHERE order_id=? AND status!='cancelled' ORDER BY created_at,id",
+    )
+    .bind(order_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    for (item_id, product_id, qty, status) in &item_rows {
+        if status == "pending" {
+            let stock: i64 = sqlx::query_scalar("SELECT stock FROM products WHERE id=?")
+                .bind(product_id)
+                .fetch_one(&mut **tx)
+                .await?;
+            let restored = stock
+                .checked_add(*qty)
+                .filter(|value| *value <= 9_000_000_000_000_000)
+                .ok_or_else(|| AppError::Validation("Stok hasil pembatalan melebihi batas".into()))?;
+            sqlx::query(
+                "INSERT INTO inventory_movements(id,product_id,order_id,order_item_id,quantity_delta,reason,movement_type,stock_before,stock_after,created_at) \
+                 VALUES(?,?,?,?,?,?,'order_cancel_restore',?,?,?)",
+            )
+            .bind(Uuid::new_v4().to_string())
+            .bind(product_id)
+            .bind(order_id)
+            .bind(item_id)
+            .bind(qty)
+            .bind(format!("Pemulihan pembatalan {}", order_code))
+            .bind(stock)
+            .bind(restored)
+            .bind(timestamp_utc)
+            .execute(&mut **tx)
+            .await?;
+        }
+    }
+    for (item_id, _, _, from_status) in item_rows {
+        sqlx::query("UPDATE order_items SET status='cancelled' WHERE id=? AND status=?")
+            .bind(&item_id)
+            .bind(&from_status)
+            .execute(&mut **tx)
+            .await?;
+        sqlx::query(
+            "INSERT INTO order_item_status_history(id,order_item_id,from_status,to_status,reason,changed_at) \
+             VALUES(?,?,?,'cancelled',?,?)",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(item_id)
+        .bind(from_status)
+        .bind(reason)
+        .bind(timestamp_utc)
+        .execute(&mut **tx)
+        .await?;
+    }
+    let changed = sqlx::query(
+        "UPDATE orders SET status='cancelled',closed_at=?,updated_at=? WHERE id=? AND status=? AND closed_at IS NULL",
+    )
+    .bind(timestamp_utc)
+    .bind(timestamp_utc)
+    .bind(order_id)
+    .bind(from_status)
+    .execute(&mut **tx)
+    .await?;
+    if changed.rows_affected() != 1 {
+        return Err(AppError::Validation("Status pesanan berubah; silakan muat ulang".into()));
+    }
+    sqlx::query(
+        "INSERT INTO order_status_history(id,order_id,from_status,to_status,reason,changed_at) VALUES(?,?,?,'cancelled',?,?)",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(order_id)
+    .bind(from_status)
+    .bind(reason)
+    .bind(timestamp_utc)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 async fn order_code(tx: &mut Transaction<'_, Sqlite>, order_id: &str) -> AppResult<String> {
     Ok(sqlx::query_scalar("SELECT order_code FROM orders WHERE id=?")
         .bind(order_id)
@@ -312,6 +487,14 @@ async fn detail_with(conn: &mut SqliteConnection, id: &str) -> AppResult<Option<
     .bind(id)
     .fetch_all(&mut *conn)
     .await?;
+    let item_history_rows: Vec<OrderItemStatusHistoryRow> = sqlx::query_as(
+        "SELECT h.id,h.order_item_id,h.from_status,h.to_status,h.reason,h.changed_at \
+         FROM order_item_status_history h JOIN order_items i ON i.id=h.order_item_id \
+         WHERE i.order_id=? ORDER BY h.changed_at,h.id",
+    )
+    .bind(id)
+    .fetch_all(&mut *conn)
+    .await?;
     Ok(Some(OrderDetail {
         order: list_item.order,
         dining_table_label: list_item.dining_table_label,
@@ -319,6 +502,10 @@ async fn detail_with(conn: &mut SqliteConnection, id: &str) -> AppResult<Option<
         status_history: history_rows
             .into_iter()
             .map(history_from_row)
+            .collect::<AppResult<_>>()?,
+        item_status_history: item_history_rows
+            .into_iter()
+            .map(item_history_from_row)
             .collect::<AppResult<_>>()?,
     }))
 }

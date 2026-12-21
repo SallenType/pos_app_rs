@@ -13,6 +13,12 @@ async fn ledger_pool() -> SqlitePool {
     pool
 }
 
+async fn ledger_pool_v9() -> SqlitePool {
+    let pool = test_pool().await;
+    migrate_to(&pool, 9).await;
+    pool
+}
+
 async fn fixture(pool: &SqlitePool, stock: i64) -> LedgerFixture {
     create_category(pool, "ledger-cat", "Menu").await;
     sqlx::query(
@@ -47,6 +53,111 @@ async fn fixture(pool: &SqlitePool, stock: i64) -> LedgerFixture {
         order_id: "ledger-order",
         item_id: "ledger-item",
     }
+}
+
+#[sqlx::test]
+async fn inventory_order_migration_fresh_database_reaches_version_nine() {
+    let pool = ledger_pool_v9().await;
+    let version: i64 = sqlx::query_scalar("SELECT MAX(version) FROM _sqlx_migrations")
+        .fetch_one(&pool).await.unwrap();
+    assert_eq!(version, 9);
+    let trigger_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name='inventory_movements_apply_insert'",
+    ).fetch_one(&pool).await.unwrap();
+    assert_eq!(trigger_count, 1);
+}
+
+#[sqlx::test]
+async fn inventory_order_upgrade_from_two_to_nine_preserves_all_movements_and_stock() {
+    let pool = test_pool().await;
+    migrate_to(&pool, 2).await;
+    create_category(&pool, "upgrade-cat", "Menu").await;
+    sqlx::query("INSERT INTO products(id,category_id,name,price,cost,stock) VALUES('upgrade-product','upgrade-cat','Menu',100,50,20)")
+        .execute(&pool).await.unwrap();
+    migrate_to(&pool, 7).await;
+    sqlx::query("INSERT INTO dining_tables(id,label) VALUES('upgrade-table','A1')").execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO orders(id,order_code,order_type,dining_table_id) VALUES('upgrade-order','ORD-20261221-001','dine_in','upgrade-table')").execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO order_items(id,order_id,product_id,product_name,unit_price,qty,line_total) VALUES('upgrade-item','upgrade-order','upgrade-product','Menu',100,1,100)").execute(&pool).await.unwrap();
+    migrate_to(&pool, 8).await;
+    let movements = [
+        ("v9-opening", "opening_stock", 2_i64, None),
+        ("v9-in", "stock_in", 3, None),
+        ("v9-out", "stock_out", -1, None),
+        ("v9-adjust", "stock_adjustment", 1, None),
+        ("v9-sale", "sale", -2, None),
+        ("v9-opname", "stock_opname", 0, Some(23_i64)),
+        ("v9-order-add", "order_add", -1, None),
+        ("v9-order-restore", "order_cancel_restore", 1, None),
+    ];
+    let mut current = 20_i64;
+    for (id, kind, delta, physical) in movements {
+        let after = current + delta;
+        sqlx::query("INSERT INTO inventory_movements(id,product_id,order_id,order_item_id,quantity_delta,reason,movement_type,stock_before,stock_after,physical_stock) VALUES(?,'upgrade-product',?,?,?,'upgrade',?,?,?,?)")
+            .bind(id)
+            .bind(if kind.starts_with("order_") { Some("upgrade-order") } else { None })
+            .bind(if kind.starts_with("order_") { Some("upgrade-item") } else { None })
+            .bind(delta).bind(kind).bind(current).bind(after).bind(physical)
+            .execute(&pool).await.unwrap();
+        current = after;
+    }
+    let before: Vec<(String,String,i64,String,String,String,i64,i64,Option<i64>,Option<String>,Option<String>)> = sqlx::query_as("SELECT id,product_id,quantity_delta,reason,created_at,movement_type,stock_before,stock_after,physical_stock,order_id,order_item_id FROM inventory_movements ORDER BY id").fetch_all(&pool).await.unwrap();
+    let stock_before: i64 = sqlx::query_scalar("SELECT stock FROM products WHERE id='upgrade-product'").fetch_one(&pool).await.unwrap();
+    migrate_to(&pool, 9).await;
+    let after: Vec<(String,String,i64,String,String,String,i64,i64,Option<i64>,Option<String>,Option<String>)> = sqlx::query_as("SELECT id,product_id,quantity_delta,reason,created_at,movement_type,stock_before,stock_after,physical_stock,order_id,order_item_id FROM inventory_movements ORDER BY id").fetch_all(&pool).await.unwrap();
+    assert_eq!(before, after);
+    assert_eq!(stock_before, sqlx::query_scalar::<_,i64>("SELECT stock FROM products WHERE id='upgrade-product'").fetch_one(&pool).await.unwrap());
+}
+
+#[sqlx::test]
+async fn inventory_order_migration_nine_keeps_trigger_and_index_names() {
+    let pool = test_pool().await;
+    migrate_to(&pool, 8).await;
+    let before: Vec<(String,String)> = sqlx::query_as("SELECT type,name FROM sqlite_master WHERE tbl_name='inventory_movements' AND type IN ('index','trigger') AND sql IS NOT NULL ORDER BY type,name").fetch_all(&pool).await.unwrap();
+    migrate_to(&pool, 9).await;
+    let after: Vec<(String,String)> = sqlx::query_as("SELECT type,name FROM sqlite_master WHERE tbl_name='inventory_movements' AND type IN ('index','trigger') AND sql IS NOT NULL ORDER BY type,name").fetch_all(&pool).await.unwrap();
+    assert_eq!(before, after);
+}
+
+#[sqlx::test]
+async fn inventory_order_cancel_restore_applies_to_inactive_product() {
+    let pool = ledger_pool_v9().await;
+    let fixture = fixture(&pool, 3).await;
+    sqlx::query("UPDATE products SET is_active=0 WHERE id=?").bind(fixture.product_id).execute(&pool).await.unwrap();
+    insert_order_movement(&pool, "inactive-restore", &fixture, "order_cancel_restore", 2, 3, 5).await.unwrap();
+    let ledger: (i64,i64,i64) = sqlx::query_as("SELECT quantity_delta,stock_before,stock_after FROM inventory_movements WHERE id='inactive-restore'").fetch_one(&pool).await.unwrap();
+    assert_eq!(ledger, (2,3,5));
+    assert_eq!(product_stock(&pool, fixture.product_id).await, 5);
+}
+
+#[sqlx::test]
+async fn inventory_other_movements_and_order_add_remain_rejected_for_inactive_product() {
+    let pool = ledger_pool_v9().await;
+    let fixture = fixture(&pool, 10).await;
+    sqlx::query("UPDATE products SET is_active=0 WHERE id=?").bind(fixture.product_id).execute(&pool).await.unwrap();
+    let cases = [
+        ("opening_stock", 1_i64, None), ("stock_in", 1, None), ("stock_out", -1, None),
+        ("stock_adjustment", 1, None), ("stock_opname", 0, Some(10_i64)), ("sale", -1, None),
+        ("order_add", -1, None),
+    ];
+    for (index, (kind, delta, physical)) in cases.into_iter().enumerate() {
+        let result = sqlx::query("INSERT INTO inventory_movements(id,product_id,order_id,order_item_id,quantity_delta,reason,movement_type,stock_before,stock_after,physical_stock) VALUES(?,?,?,?,?,? ,?,?,?,?)")
+            .bind(format!("inactive-{index}" )).bind(fixture.product_id)
+            .bind(if kind == "order_add" { Some(fixture.order_id) } else { None })
+            .bind(if kind == "order_add" { Some(fixture.item_id) } else { None })
+            .bind(delta).bind("inactive product test").bind(kind).bind(10_i64).bind(10+delta).bind(physical)
+            .execute(&pool).await;
+        assert!(result.is_err(), "{kind} must stay blocked for inactive products");
+    }
+    assert_eq!(movement_count(&pool).await, 0);
+    assert_eq!(product_stock(&pool, fixture.product_id).await, 10);
+}
+
+#[sqlx::test]
+async fn inventory_order_migration_nine_keeps_foreign_key_check_clean() {
+    let pool = ledger_pool_v9().await;
+    let violations: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pragma_foreign_key_check")
+        .fetch_one(&pool).await.unwrap();
+    assert_eq!(violations, 0);
 }
 
 async fn movement_count(pool: &SqlitePool) -> i64 {

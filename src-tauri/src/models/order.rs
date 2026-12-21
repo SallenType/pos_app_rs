@@ -142,6 +142,7 @@ pub struct OrderDetail {
     pub dining_table_label: Option<String>,
     pub items: Vec<OrderItem>,
     pub status_history: Vec<OrderStatusHistory>,
+    pub item_status_history: Vec<OrderItemStatusHistory>,
 }
 
 #[derive(Debug, Serialize)]
