@@ -196,7 +196,7 @@ pub async fn list(
     Ok(result)
 }
 
-fn validate_date(value: Option<&str>) -> AppResult<()> {
+pub(crate) fn validate_date(value: Option<&str>) -> AppResult<()> {
     if let Some(value) = value {
         let has_shape = value.len() == 10
             && value.as_bytes().get(4) == Some(&b'-')

@@ -119,3 +119,36 @@ pub struct OrderItemStatusHistory {
     pub reason: Option<String>,
     pub changed_at: String,
 }
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewOrder {
+    pub order_type: OrderType,
+    pub dining_table_id: Option<String>,
+    pub customer_name: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OrderListItem {
+    pub order: Order,
+    pub dining_table_label: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OrderDetail {
+    pub order: Order,
+    pub dining_table_label: Option<String>,
+    pub items: Vec<OrderItem>,
+    pub status_history: Vec<OrderStatusHistory>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OrderPage {
+    pub items: Vec<OrderListItem>,
+    pub page: i64,
+    pub limit: i64,
+    pub total: i64,
+}

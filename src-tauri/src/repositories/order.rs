@@ -1,0 +1,334 @@
+use crate::{
+    error::{AppError, AppResult},
+    models::order::{
+        Order, OrderDetail, OrderItem, OrderItemStatus, OrderListItem, OrderStatus,
+        OrderStatusHistory, OrderType,
+    },
+};
+use sqlx::{AssertSqlSafe, FromRow, Sqlite, SqliteConnection, SqlitePool, Transaction};
+
+#[derive(FromRow)]
+struct OrderRow {
+    id: String,
+    order_code: String,
+    order_type: String,
+    dining_table_id: Option<String>,
+    customer_name: Option<String>,
+    status: String,
+    subtotal: i64,
+    closed_at: Option<String>,
+    close_reason: Option<String>,
+    created_at: String,
+    updated_at: String,
+}
+
+#[derive(FromRow)]
+struct OrderListRow {
+    id: String,
+    order_code: String,
+    order_type: String,
+    dining_table_id: Option<String>,
+    customer_name: Option<String>,
+    status: String,
+    subtotal: i64,
+    closed_at: Option<String>,
+    close_reason: Option<String>,
+    created_at: String,
+    updated_at: String,
+    dining_table_label: Option<String>,
+}
+
+#[derive(FromRow)]
+struct OrderItemRow {
+    id: String,
+    order_id: String,
+    product_id: String,
+    product_name: String,
+    unit_price: i64,
+    qty: i64,
+    line_total: i64,
+    notes: Option<String>,
+    status: String,
+    created_at: String,
+}
+
+#[derive(FromRow)]
+struct OrderStatusHistoryRow {
+    id: String,
+    order_id: String,
+    from_status: Option<String>,
+    to_status: String,
+    reason: Option<String>,
+    changed_at: String,
+}
+
+const ORDER_COLUMNS: &str = "o.id,o.order_code,o.order_type,o.dining_table_id,o.customer_name, \
+    o.status,o.subtotal,o.closed_at,o.close_reason,o.created_at,o.updated_at";
+
+fn order_from_row(row: OrderRow) -> AppResult<Order> {
+    Ok(Order {
+        id: row.id,
+        order_code: row.order_code,
+        order_type: OrderType::try_from(row.order_type.as_str())
+            .map_err(|_| AppError::Validation("Jenis pesanan di database tidak valid".into()))?,
+        dining_table_id: row.dining_table_id,
+        customer_name: row.customer_name,
+        status: OrderStatus::try_from(row.status.as_str())
+            .map_err(|_| AppError::Validation("Status pesanan di database tidak valid".into()))?,
+        subtotal: row.subtotal,
+        closed_at: row.closed_at,
+        close_reason: row.close_reason,
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+    })
+}
+
+fn list_item_from_row(row: OrderListRow) -> AppResult<OrderListItem> {
+    let order = order_from_row(OrderRow {
+        id: row.id,
+        order_code: row.order_code,
+        order_type: row.order_type,
+        dining_table_id: row.dining_table_id,
+        customer_name: row.customer_name,
+        status: row.status,
+        subtotal: row.subtotal,
+        closed_at: row.closed_at,
+        close_reason: row.close_reason,
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+    })?;
+    Ok(OrderListItem {
+        order,
+        dining_table_label: row.dining_table_label,
+    })
+}
+
+fn item_from_row(row: OrderItemRow) -> AppResult<OrderItem> {
+    Ok(OrderItem {
+        id: row.id,
+        order_id: row.order_id,
+        product_id: row.product_id,
+        product_name: row.product_name,
+        unit_price: row.unit_price,
+        qty: row.qty,
+        line_total: row.line_total,
+        notes: row.notes,
+        status: OrderItemStatus::try_from(row.status.as_str())
+            .map_err(|_| AppError::Validation("Status item pesanan di database tidak valid".into()))?,
+        created_at: row.created_at,
+    })
+}
+
+fn history_from_row(row: OrderStatusHistoryRow) -> AppResult<OrderStatusHistory> {
+    Ok(OrderStatusHistory {
+        id: row.id,
+        order_id: row.order_id,
+        from_status: row
+            .from_status
+            .as_deref()
+            .map(OrderStatus::try_from)
+            .transpose()
+            .map_err(|_| AppError::Validation("Riwayat status pesanan tidak valid".into()))?,
+        to_status: OrderStatus::try_from(row.to_status.as_str())
+            .map_err(|_| AppError::Validation("Riwayat status pesanan tidak valid".into()))?,
+        reason: row.reason,
+        changed_at: row.changed_at,
+    })
+}
+
+pub async fn create(
+    tx: &mut Transaction<'_, Sqlite>,
+    id: &str,
+    order_type: OrderType,
+    dining_table_id: Option<&str>,
+    customer_name: Option<&str>,
+    business_date: &str,
+    timestamp_utc: &str,
+) -> AppResult<Order> {
+    let sequence: i64 = sqlx::query_scalar(
+        "INSERT INTO order_sequences (business_date,last_number) VALUES (?,1) \
+         ON CONFLICT(business_date) DO UPDATE SET last_number=last_number+1 \
+         RETURNING last_number",
+    )
+    .bind(business_date)
+    .fetch_one(&mut **tx)
+    .await?;
+    let order_code = format!("ORD-{business_date}-{sequence:03}");
+    let row: OrderRow = sqlx::query_as(
+        "INSERT INTO orders \
+         (id,order_code,order_type,dining_table_id,customer_name,status,subtotal,closed_at,created_at,updated_at) \
+         VALUES (?,?,?,?,?,'pending',0,NULL,?,?) \
+         RETURNING id,order_code,order_type,dining_table_id,customer_name,status,subtotal, \
+           closed_at,close_reason,created_at,updated_at",
+    )
+    .bind(id)
+    .bind(order_code)
+    .bind(order_type.as_str())
+    .bind(dining_table_id)
+    .bind(customer_name)
+    .bind(timestamp_utc)
+    .bind(timestamp_utc)
+    .fetch_one(&mut **tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO order_status_history (id,order_id,from_status,to_status,changed_at) \
+         VALUES (?,?,NULL,'pending',?)",
+    )
+    .bind(uuid::Uuid::new_v4().to_string())
+    .bind(id)
+    .bind(timestamp_utc)
+    .execute(&mut **tx)
+    .await?;
+    order_from_row(row)
+}
+
+pub async fn table_state(
+    tx: &mut Transaction<'_, Sqlite>,
+    dining_table_id: &str,
+) -> AppResult<Option<(bool, bool)>> {
+    Ok(sqlx::query_as(
+        "SELECT t.is_active, EXISTS(SELECT 1 FROM orders o \
+         WHERE o.dining_table_id=t.id AND o.order_type='dine_in' \
+           AND o.status!='cancelled' AND o.closed_at IS NULL) \
+         FROM dining_tables t WHERE t.id=?",
+    )
+    .bind(dining_table_id)
+    .fetch_optional(&mut **tx)
+    .await?)
+}
+
+async fn detail_with(conn: &mut SqliteConnection, id: &str) -> AppResult<Option<OrderDetail>> {
+    let row: Option<OrderListRow> = sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT {ORDER_COLUMNS},t.label AS dining_table_label FROM orders o \
+         LEFT JOIN dining_tables t ON t.id=o.dining_table_id WHERE o.id=?"
+    )))
+    .bind(id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let list_item = list_item_from_row(row)?;
+    let item_rows: Vec<OrderItemRow> = sqlx::query_as(
+        "SELECT id,order_id,product_id,product_name,unit_price,qty,line_total,notes,status,created_at \
+         FROM order_items WHERE order_id=? ORDER BY created_at,id",
+    )
+    .bind(id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let history_rows: Vec<OrderStatusHistoryRow> = sqlx::query_as(
+        "SELECT id,order_id,from_status,to_status,reason,changed_at \
+         FROM order_status_history WHERE order_id=? ORDER BY changed_at,id",
+    )
+    .bind(id)
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(Some(OrderDetail {
+        order: list_item.order,
+        dining_table_label: list_item.dining_table_label,
+        items: item_rows.into_iter().map(item_from_row).collect::<AppResult<_>>()?,
+        status_history: history_rows
+            .into_iter()
+            .map(history_from_row)
+            .collect::<AppResult<_>>()?,
+    }))
+}
+
+pub async fn get(db: &SqlitePool, id: &str) -> AppResult<Option<OrderDetail>> {
+    let mut conn = db.acquire().await?;
+    detail_with(&mut conn, id).await
+}
+
+pub async fn get_in_transaction(
+    tx: &mut Transaction<'_, Sqlite>,
+    id: &str,
+) -> AppResult<Option<OrderDetail>> {
+    detail_with(&mut **tx, id).await
+}
+
+pub async fn page(
+    db: &SqlitePool,
+    status: Option<&str>,
+    order_type: Option<&str>,
+    dining_table_id: Option<&str>,
+    from_business_date: Option<&str>,
+    to_business_date: Option<&str>,
+    search: Option<&str>,
+    limit: i64,
+    offset: i64,
+    sort: &str,
+    ascending: bool,
+) -> AppResult<(Vec<OrderListItem>, i64)> {
+    let order_by = match sort {
+        "order_code" => "o.order_code",
+        "status" => "o.status",
+        "subtotal" => "o.subtotal",
+        _ => "o.created_at",
+    };
+    let direction = if ascending { "ASC" } else { "DESC" };
+    let where_clause = "(? IS NULL OR o.status=?) AND (? IS NULL OR o.order_type=?) \
+        AND (? IS NULL OR o.dining_table_id=?) \
+        AND (? IS NULL OR substr(o.order_code,5,8)>=?) \
+        AND (? IS NULL OR substr(o.order_code,5,8)<?) \
+        AND (? IS NULL OR o.order_code LIKE ? OR o.customer_name LIKE ?)";
+    let sql = format!(
+        "SELECT {ORDER_COLUMNS},t.label AS dining_table_label FROM orders o \
+         LEFT JOIN dining_tables t ON t.id=o.dining_table_id WHERE {where_clause} \
+         ORDER BY {order_by} {direction},o.id {direction} LIMIT ? OFFSET ?"
+    );
+    let pattern = search.map(|value| format!("%{value}%"));
+    let rows: Vec<OrderListRow> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .bind(status)
+        .bind(status)
+        .bind(order_type)
+        .bind(order_type)
+        .bind(dining_table_id)
+        .bind(dining_table_id)
+        .bind(from_business_date)
+        .bind(from_business_date)
+        .bind(to_business_date)
+        .bind(to_business_date)
+        .bind(&pattern)
+        .bind(&pattern)
+        .bind(&pattern)
+        .bind(limit)
+        .bind(offset)
+        .fetch_all(db)
+        .await?;
+    let total: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM orders o WHERE (? IS NULL OR o.status=?) \
+         AND (? IS NULL OR o.order_type=?) AND (? IS NULL OR o.dining_table_id=?) \
+         AND (? IS NULL OR substr(o.order_code,5,8)>=?) \
+         AND (? IS NULL OR substr(o.order_code,5,8)<?) \
+         AND (? IS NULL OR o.order_code LIKE ? OR o.customer_name LIKE ?)",
+    )
+    .bind(status)
+    .bind(status)
+    .bind(order_type)
+    .bind(order_type)
+    .bind(dining_table_id)
+    .bind(dining_table_id)
+    .bind(from_business_date)
+    .bind(from_business_date)
+    .bind(to_business_date)
+    .bind(to_business_date)
+    .bind(&pattern)
+    .bind(&pattern)
+    .bind(&pattern)
+    .fetch_one(db)
+    .await?;
+    Ok((rows.into_iter().map(list_item_from_row).collect::<AppResult<_>>()?, total))
+}
+
+pub async fn open(db: &SqlitePool) -> AppResult<Vec<OrderListItem>> {
+    let sql = format!(
+        "SELECT {ORDER_COLUMNS},t.label AS dining_table_label FROM orders o \
+         LEFT JOIN dining_tables t ON t.id=o.dining_table_id \
+         WHERE o.status!='cancelled' AND o.closed_at IS NULL \
+         ORDER BY o.created_at ASC,o.id ASC"
+    );
+    let rows: Vec<OrderListRow> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .fetch_all(db)
+        .await?;
+    rows.into_iter().map(list_item_from_row).collect()
+}
