@@ -6,6 +6,7 @@ use crate::{
     },
 };
 use sqlx::{AssertSqlSafe, FromRow, Sqlite, SqliteConnection, SqlitePool, Transaction};
+use uuid::Uuid;
 
 #[derive(FromRow)]
 struct OrderRow {
@@ -180,6 +181,94 @@ pub async fn create(
     .execute(&mut **tx)
     .await?;
     order_from_row(row)
+}
+
+pub async fn add_item(
+    tx: &mut Transaction<'_, Sqlite>,
+    order_id: &str,
+    product_id: &str,
+    qty: i64,
+    notes: Option<&str>,
+    timestamp_utc: &str,
+) -> AppResult<()> {
+    let product: Option<(String, i64, i64)> = sqlx::query_as(
+        "SELECT name,price,stock FROM products WHERE id=? AND is_active=1",
+    )
+    .bind(product_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let (product_name, unit_price, stock) = product
+        .ok_or_else(|| AppError::NotFound("Produk tidak ditemukan atau tidak aktif".into()))?;
+    if stock < qty {
+        return Err(AppError::Validation(format!("Stok {product_name} tidak mencukupi")));
+    }
+    let line_total = unit_price
+        .checked_mul(qty)
+        .filter(|value| (0..=9_000_000_000_000_000).contains(value))
+        .ok_or_else(|| AppError::Validation("Total item pesanan melebihi batas".into()))?;
+    let current_subtotal: i64 = sqlx::query_scalar("SELECT subtotal FROM orders WHERE id=?")
+        .bind(order_id)
+        .fetch_one(&mut **tx)
+        .await?;
+    let subtotal = current_subtotal
+        .checked_add(line_total)
+        .filter(|value| *value <= 9_000_000_000_000_000)
+        .ok_or_else(|| AppError::Validation("Subtotal pesanan melebihi batas".into()))?;
+    let item_id = Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT INTO order_items (id,order_id,product_id,product_name,unit_price,qty,line_total,notes,status,created_at) \
+         VALUES (?,?,?,?,?,?,?,?,'pending',?)",
+    )
+    .bind(&item_id)
+    .bind(order_id)
+    .bind(product_id)
+    .bind(&product_name)
+    .bind(unit_price)
+    .bind(qty)
+    .bind(line_total)
+    .bind(notes)
+    .bind(timestamp_utc)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO order_item_status_history (id,order_item_id,from_status,to_status,changed_at) \
+         VALUES (?,?,NULL,'pending',?)",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(&item_id)
+    .bind(timestamp_utc)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO inventory_movements \
+         (id,product_id,order_id,order_item_id,quantity_delta,reason,movement_type,stock_before,stock_after,created_at) \
+         VALUES (?,?,?,?,?,?,'order_add',?,?,?)",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(product_id)
+    .bind(order_id)
+    .bind(&item_id)
+    .bind(-qty)
+    .bind(format!("Pesanan {}", order_code(tx, order_id).await?))
+    .bind(stock)
+    .bind(stock - qty)
+    .bind(timestamp_utc)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query("UPDATE orders SET subtotal=?,updated_at=? WHERE id=?")
+        .bind(subtotal)
+        .bind(timestamp_utc)
+        .bind(order_id)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+async fn order_code(tx: &mut Transaction<'_, Sqlite>, order_id: &str) -> AppResult<String> {
+    Ok(sqlx::query_scalar("SELECT order_code FROM orders WHERE id=?")
+        .bind(order_id)
+        .fetch_one(&mut **tx)
+        .await?)
 }
 
 pub async fn table_state(

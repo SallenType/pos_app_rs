@@ -73,3 +73,17 @@ pub async fn list_orders(
 pub async fn list_open_orders(state: State<'_, AppState>) -> AppResult<Vec<OrderListItem>> {
     order::list_open(&state.db).await
 }
+
+#[tauri::command]
+pub async fn add_order_item(
+    state: State<'_, AppState>,
+    order_id: String,
+    product_id: String,
+    qty: i64,
+    notes: Option<String>,
+) -> AppResult<OrderDetail> {
+    let timestamp_utc: String = sqlx::query_scalar("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')")
+        .fetch_one(&state.db)
+        .await?;
+    order::add_item(&state.db, &order_id, &product_id, qty, notes, &timestamp_utc).await
+}

@@ -149,7 +149,7 @@ Catatan: saat ini `commands/products.rs` masih berisi SQL langsung. Itu boleh un
 ### Roadmap
 1. [x] FASE 1 — Backend foundation.
 2. [x] FASE 2 — Category, product, dan inventory menu/porsi restoran (SELESAI 2026-12-21).
-3. [ ] FASE 3 — SEDANG DIKERJAKAN; desain disetujui, Langkah 3.1a, 3.1b, 3.2, dan 3.3 selesai. Cakupan: Order Management & Kitchen Workflow; Order terpisah dari Payment.
+3. [ ] FASE 3 — SEDANG DIKERJAKAN; desain disetujui, Langkah 3.1a, 3.1b, 3.2, 3.3, dan 3.4 selesai. Cakupan: Order Management & Kitchen Workflow; Order terpisah dari Payment.
 4. [ ] FASE 4 — Payment, Transaction & Receipt: pembayaran, diskon/pajak/service bila masuk V1, riwayat, struk pelanggan, tiket dapur, cetak ulang.
 5. [ ] Security Audit & Final Backend Verification.
 6. [ ] FASE 5 — Frontend; tidak dimulai sebelum audit dan verifikasi backend selesai.
@@ -162,6 +162,7 @@ Catatan: saat ini `commands/products.rs` masih berisi SQL langsung. Itu boleh un
 - [x] 3.1b selesai: migration 0008 rebuild ledger untuk movement order; 12 tes schema/ledger lulus.
 - [x] 3.2 selesai: CRUD dasar meja, pencarian/filter/sort/pagination, proteksi meja ber-order terbuka, lima command terdaftar, dan tes race 20 putaran lulus.
 - [x] 3.3 selesai: create/get/list/open-orders, sequence kode order waktu bisnis lokal, validasi meja, history awal, empat command terdaftar, dan tes race sequence/meja lulus 20 putaran.
+- [x] 3.4 selesai: `add_order_item` menyimpan snapshot produk, history item pending, ledger `order_add` dan subtotal dalam satu transaksi terkunci. Tes validasi, stok, rollback, subtotal/ledger, dan tiga race 20 putaran lulus; suite 147/147 lulus. FASE 3 tetap BELUM SELESAI.
 - Keputusan V1: zona waktu OS mesin aplikasi adalah zona bisnis untuk tanggal kode order; timestamp tersimpan tetap UTC.
 - Keputusan V1: pembatalan item berstatus `served` ditolak.
 - Keputusan V1: saat order dibatalkan, subtotal dibekukan pada nilai saat pembatalan dan `line_total` tetap tersimpan. Invarian subtotal terhadap jumlah line item non-cancelled hanya berlaku untuk order yang belum cancelled.
@@ -311,3 +312,4 @@ Spesifikasi:
 - 2026-12-21: Langkah 3.1b selesai. Migration 0008 rebuild `inventory_movements`, menambahkan `order_add`/`order_cancel_restore`, FK order dan item, aturan tanda/keberadaan FK, indeks order, dan unique partial restore per item. Empat trigger lama dipasang kembali. Dua belas tes mencakup upgrade dengan enam movement type lama yang identik sebelum/sesudah, index/trigger, FK, delta, immutability, dan rantai ledger. Suite 103/103 lulus; FASE 3 tetap BELUM SELESAI.
 - 2026-12-21: Langkah 3.2 selesai. Ditambahkan alur repository→service→command untuk dining tables, `hasOpenOrder`, label trim/unik case-insensitive, status aktif, pencarian/filter/sorting allowlist/pagination, dan serialisasi write lewat `transaction_sequence_lock`. Lima command meja didaftarkan. Empat belas tes baru lulus termasuk balapan deactivation vs create-open-order selama 20 putaran; suite 117/117 lulus. FASE 3 tetap BELUM SELESAI.
 - 2026-12-21: Langkah 3.3 selesai. Ditambahkan create/get/list/list-open untuk order dasar, sequence `ORD-YYYYMMDD-NNN` berbasis tanggal lokal OS dan timestamp UTC, validasi dine-in/takeaway/meja, history awal atomik, filter tanggal bisnis berdasarkan tanggal di `order_code`, dan empat command order. Validator kalender transaksi dipakai bersama. Enam belas tes baru lulus; suite 133/133 lulus, termasuk 20 ronde sequence dengan 20 create paralel dan 20 ronde konflik meja satu pemenang. FASE 3 tetap BELUM SELESAI.
+- 2026-12-21: Langkah 3.4 selesai. `add_order_item` mengambil snapshot nama/harga dari database, memvalidasi qty/catatan/stok, lalu dalam transaksi dengan `transaction_sequence_lock` menulis order item, history `NULL → pending`, movement `order_add`, dan subtotal dengan checked arithmetic. Empat belas tes baru lulus; suite 147/147 lulus, termasuk 20 ronde masing-masing untuk perebutan stok terakhir, balapan checkout, dan balapan stock out. FASE 3 tetap BELUM SELESAI.

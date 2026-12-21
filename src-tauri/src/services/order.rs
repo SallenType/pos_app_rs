@@ -171,3 +171,51 @@ fn pagination(page: i64, limit: i64) -> AppResult<(i64, i64, i64)> {
 pub async fn list_open(db: &sqlx::SqlitePool) -> AppResult<Vec<OrderListItem>> {
     repo::open(db).await
 }
+
+pub async fn add_item(
+    db: &sqlx::SqlitePool,
+    order_id: &str,
+    product_id: &str,
+    qty: i64,
+    notes: Option<String>,
+    timestamp_utc: &str,
+) -> AppResult<OrderDetail> {
+    if !(1..=999).contains(&qty) {
+        return Err(AppError::Validation("Jumlah item harus antara 1 dan 999".into()));
+    }
+    let product_id = product_id.trim();
+    if product_id.is_empty() {
+        return Err(AppError::Validation("Produk tidak ditemukan atau tidak aktif".into()));
+    }
+    let notes = notes.map(|value| value.trim().to_owned()).filter(|value| !value.is_empty());
+    if notes.as_ref().is_some_and(|value| value.chars().count() > 500) {
+        return Err(AppError::Validation("Catatan item maksimal 500 karakter".into()));
+    }
+    let mut tx = db.begin().await?;
+    acquire_write_lock(&mut tx).await?;
+    let order: Option<(String, Option<String>)> = sqlx::query_as(
+        "SELECT status,closed_at FROM orders WHERE id=?",
+    )
+    .bind(order_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let (status, closed_at) = order
+        .ok_or_else(|| AppError::NotFound("Pesanan tidak ditemukan".into()))?;
+    if status == "cancelled" || closed_at.is_some() {
+        return Err(AppError::Validation("Pesanan sudah ditutup dan tidak dapat menerima item".into()));
+    }
+    repo::add_item(
+        &mut tx,
+        order_id,
+        product_id,
+        qty,
+        notes.as_deref(),
+        timestamp_utc,
+    )
+    .await?;
+    let detail = repo::get_in_transaction(&mut tx, order_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Pesanan tidak ditemukan".into()))?;
+    tx.commit().await?;
+    Ok(detail)
+}
