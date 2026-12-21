@@ -1,0 +1,121 @@
+use serde::{Deserialize, Serialize};
+use std::{error::Error, fmt};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InvalidOrderValue {
+    kind: &'static str,
+    value: String,
+}
+
+impl fmt::Display for InvalidOrderValue {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "invalid {}: {}", self.kind, self.value)
+    }
+}
+
+impl Error for InvalidOrderValue {}
+
+macro_rules! string_enum {
+    ($name:ident, $kind:literal, { $($variant:ident => $value:literal),+ $(,)? }) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        pub enum $name { $($variant),+ }
+
+        impl $name {
+            pub const fn as_str(self) -> &'static str {
+                match self { $(Self::$variant => $value),+ }
+            }
+        }
+
+        impl TryFrom<&str> for $name {
+            type Error = InvalidOrderValue;
+
+            fn try_from(value: &str) -> Result<Self, Self::Error> {
+                match value {
+                    $($value => Ok(Self::$variant),)+
+                    _ => Err(InvalidOrderValue { kind: $kind, value: value.to_owned() }),
+                }
+            }
+        }
+
+        impl fmt::Display for $name {
+            fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str(self.as_str())
+            }
+        }
+    };
+}
+
+string_enum!(OrderType, "order type", {
+    DineIn => "dine_in",
+    Takeaway => "takeaway",
+});
+
+string_enum!(OrderStatus, "order status", {
+    Pending => "pending",
+    Preparing => "preparing",
+    Ready => "ready",
+    Served => "served",
+    Cancelled => "cancelled",
+});
+
+string_enum!(OrderItemStatus, "order item status", {
+    Pending => "pending",
+    Preparing => "preparing",
+    Ready => "ready",
+    Served => "served",
+    Cancelled => "cancelled",
+});
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Order {
+    pub id: String,
+    pub order_code: String,
+    pub order_type: OrderType,
+    pub dining_table_id: Option<String>,
+    pub customer_name: Option<String>,
+    pub status: OrderStatus,
+    pub subtotal: i64,
+    pub closed_at: Option<String>,
+    pub close_reason: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OrderItem {
+    pub id: String,
+    pub order_id: String,
+    pub product_id: String,
+    pub product_name: String,
+    pub unit_price: i64,
+    pub qty: i64,
+    pub line_total: i64,
+    pub notes: Option<String>,
+    pub status: OrderItemStatus,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OrderStatusHistory {
+    pub id: String,
+    pub order_id: String,
+    pub from_status: Option<OrderStatus>,
+    pub to_status: OrderStatus,
+    pub reason: Option<String>,
+    pub changed_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OrderItemStatusHistory {
+    pub id: String,
+    pub order_item_id: String,
+    pub from_status: Option<OrderItemStatus>,
+    pub to_status: OrderItemStatus,
+    pub reason: Option<String>,
+    pub changed_at: String,
+}

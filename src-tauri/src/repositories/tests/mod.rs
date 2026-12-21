@@ -10,3 +10,5 @@ mod product;
 mod inventory;
 #[cfg(test)]
 mod transaction;
+#[cfg(test)]
+mod orders_schema;

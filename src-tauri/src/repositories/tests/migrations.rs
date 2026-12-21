@@ -1,8 +1,9 @@
 use super::common::{create_category, create_product, migrate_to, migrated_pool, test_pool};
 
 #[sqlx::test]
-async fn fresh_database_migrates_through_version_six() {
-    let pool = migrated_pool().await;
+async fn fresh_database_migrates_through_version_seven() {
+    let pool = test_pool().await;
+    migrate_to(&pool, 7).await;
     let version: i64 = sqlx::query_scalar("SELECT MAX(version) FROM _sqlx_migrations")
         .fetch_one(&pool)
         .await
@@ -14,7 +15,7 @@ async fn fresh_database_migrates_through_version_six() {
     .await
     .unwrap();
 
-    assert_eq!(version, 6);
+    assert_eq!(version, 7);
     assert_eq!(table_exists, 1);
 }
 

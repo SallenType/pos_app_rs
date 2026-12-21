@@ -149,7 +149,7 @@ Catatan: saat ini `commands/products.rs` masih berisi SQL langsung. Itu boleh un
 ### Roadmap
 1. [x] FASE 1 — Backend foundation.
 2. [x] FASE 2 — Category, product, dan inventory menu/porsi restoran (SELESAI 2026-12-21).
-3. [ ] FASE 3 — SEDANG DIDESAIN (Langkah 3.0); implementasi menunggu persetujuan desain. Cakupan: Order Management & Kitchen Workflow; Order terpisah dari Payment.
+3. [ ] FASE 3 — SEDANG DIKERJAKAN; desain disetujui, Langkah 3.1a selesai. Cakupan: Order Management & Kitchen Workflow; Order terpisah dari Payment.
 4. [ ] FASE 4 — Payment, Transaction & Receipt: pembayaran, diskon/pajak/service bila masuk V1, riwayat, struk pelanggan, tiket dapur, cetak ulang.
 5. [ ] Security Audit & Final Backend Verification.
 6. [ ] FASE 5 — Frontend; tidak dimulai sebelum audit dan verifikasi backend selesai.
@@ -157,7 +157,11 @@ Catatan: saat ini `commands/products.rs` masih berisi SQL langsung. Itu boleh un
 ---
 
 ### Status FASE 3
-- [ ] FASE 3 — SEDANG DIDESAIN. Revisi keputusan desain dan rencana 3.1a–3.6 dicatat di `FASE_3_DESAIN.md`; implementasi belum dimulai dan 3.1a menunggu persetujuan akhir.
+- [ ] FASE 3 — BELUM SELESAI; desain disetujui dan Langkah 3.1a sedang dikerjakan. `FASE_3_DESAIN.md` menjadi rujukan implementasi.
+- [x] 3.1a selesai: migration 0007, model Rust, serta 8 tes schema lulus. 3.1b belum dimulai.
+- Keputusan V1: zona waktu OS mesin aplikasi adalah zona bisnis untuk tanggal kode order; timestamp tersimpan tetap UTC.
+- Keputusan V1: pembatalan item berstatus `served` ditolak.
+- Keputusan V1: saat order dibatalkan, subtotal dibekukan pada nilai saat pembatalan dan `line_total` tetap tersimpan. Invarian subtotal terhadap jumlah line item non-cancelled hanya berlaku untuk order yang belum cancelled.
 
 ## 5. Rules (WAJIB DIIKUTI)
 
@@ -299,3 +303,5 @@ Spesifikasi:
 - 2026-12-21: Low-stock diperbaiki: saat `low_stock=true` dan status tidak diberikan, hanya produk aktif yang lolos; filter status eksplisit dan query low-stock=false tidak berubah. LANGKAH 3b transaction: 17 tes baru, suite 77 lulus dan 1 di-ignore karena tanggal kalender mustahil diterima validator format. Checkout/stock-opname race serta invoice concurrency masing-masing diulang 20 kali tanpa gagal. `transaction_sequence_lock` dipakai checkout dan opname; stock in/out tidak memakainya. FASE 2 tetap BELUM SELESAI.
 - 2026-12-21: Penutupan FASE 2 dipersiapkan. Validasi tanggal transaksi kini menolak tanggal kalender mustahil dan menangani tahun kabisat. Stock in, stock out, dan adjustment kini mengambil `transaction_sequence_lock` sebelum perubahan. Tiga race test masing-masing lulus 20 pengulangan eksternal. Suite akhir 83/83 lulus; FASE 2 SIAP DITINJAU, bukan selesai.
 - 2026-12-21: Pengguna meninjau dan menyatakan FASE 2 SELESAI. FASE 3 berstatus BELUM DIMULAI, menunggu keputusan desain.
+- 2026-12-21: Desain FASE 3 disetujui. Dicatat keputusan zona bisnis mengikuti zona waktu OS, item served tidak dapat dibatalkan, dan subtotal order cancelled dibekukan saat pembatalan. Langkah 3.1a dimulai; FASE 3 tetap BELUM SELESAI.
+- 2026-12-21: Langkah 3.1a selesai. Migration 0007 menambahkan enam tabel order/meja, index termasuk unique partial satu order terbuka per meja, dan trigger immutable untuk kedua history. Model Rust dengan serde camelCase dan konversi enum aman ditambahkan. Delapan tes schema termasuk upgrade 0002→0007 menjaga data lama dan membuktikan schema/data `inventory_movements` tidak berubah. Suite 91/91 lulus; 3.1b belum dimulai dan FASE 3 tetap BELUM SELESAI.

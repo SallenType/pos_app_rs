@@ -1,12 +1,12 @@
 # FASE 3 — Desain Order Management & Kitchen Workflow
 
-**Status:** draft revisi Langkah 3.0 untuk ditinjau. Belum ada kode, migrasi, atau tes FASE 3 yang dibuat.
+**Status:** desain disetujui; Langkah 3.1a sedang dikerjakan.
 
 ## 1. Batas cakupan dan keputusan yang ditetapkan
 
 - Meja adalah data tetap: label unik tanpa membedakan kapital setelah trim, status aktif/nonaktif; meja dengan order terbuka tidak dapat dinonaktifkan. Pindah/gabung meja ditunda.
 - Order: `dine_in` wajib memiliki meja aktif; `takeaway` tanpa meja, nama pemesan opsional.
-- Kode `ORD-YYYYMMDD-001`, urut/reset per tanggal bisnis waktu lokal. Timestamp database tetap UTC.
+- Kode `ORD-YYYYMMDD-001`, urut/reset per tanggal bisnis waktu lokal OS. Timestamp database tetap UTC.
 - Semua menu melacak stok menu/porsi V1.
 - Item menyimpan snapshot nama/harga menu, qty 1–999, dan catatan opsional.
 - Status order maju `pending → preparing → ready → served`, tanpa mundur; semua perubahan masuk history.
@@ -88,7 +88,7 @@ Format nomor minimum tiga digit, terus bertambah di atas 999. Alokasi dalam tran
 
 Kode order memakai tanggal kalender lokal mesin aplikasi, sedangkan timestamp `created_at` tetap UTC. Implementasi SQLite yang disarankan: `SELECT strftime('%Y%m%d','now','localtime')` ketika order dibuat. Ini tidak memerlukan crate timezone baru dan memakai zona waktu OS.
 
-Supaya tes tidak bergantung jam nyata, pisahkan pembuatan business date dari alokasi sequence. Service publik memperoleh tanggal dari query lokal di dalam transaksi; fungsi internal alokasi menerima `business_date` eksplisit. Tes SQLite memanggil jalur internal dengan tanggal tetap, misalnya `20261231`, dan memastikan sequence berlanjut pada tanggal sama serta mulai dari 1 pada tanggal berikutnya. Timestamp tetap dibuat UTC oleh DB. Asumsi: zona waktu OS adalah zona waktu bisnis; mesin yang berbeda zona dapat menghasilkan tanggal bisnis berbeda.
+Zona waktu OS adalah zona bisnis V1. Tanggal bisnis diperoleh lewat SQLite `date('now','localtime')` atau `strftime('%Y%m%d','now','localtime')`; timestamp yang disimpan tetap UTC. Supaya tes tidak bergantung jam nyata, pisahkan perolehan tanggal dari alokasi sequence. Jalur publik membaca tanggal lokal di dalam transaksi, sedangkan helper internal menerima `business_date` eksplisit. Tes SQLite memasukkan tanggal tetap, misalnya `20261231`, dan memeriksa sequence berlanjut di hari sama serta mulai dari 1 di hari berikutnya.
 
 ## 4. State machine, cascade, dan stok
 
@@ -120,10 +120,10 @@ Cascade order hanya mengubah item yang statusnya **tepat satu langkah di belakan
 - Tambah item hanya pada order yang `closed_at IS NULL` dan tidak cancelled. Produk menu harus aktif dan stok cukup. Harga/nama diambil dari DB.
 - Semua menu, dine-in maupun takeaway, memakai stok.
 - Tambah item: hitung `unit_price.checked_mul(qty)`, insert item, update subtotal, dan tulis `order_add` (delta negatif) dalam satu transaksi.
-- Invarian subtotal: `orders.subtotal = COALESCE(SUM(order_items.line_total) untuk item dengan status <> 'cancelled', 0)`. Cancel item dan cancel order menghitung ulang subtotal dalam transaksi yang sama.
+- Invarian subtotal untuk order yang belum cancelled: `orders.subtotal = COALESCE(SUM(order_items.line_total) untuk item dengan status <> 'cancelled', 0)`. Cancel item menghitung ulang subtotal dalam transaksi yang sama. Saat order dibatalkan, subtotal dibekukan pada nilai saat pembatalan dan tidak diubah menjadi nol; `line_total` item tetap tersimpan. Invarian penjumlahan tidak berlaku untuk order cancelled.
 - Cancel item pending: ubah status ke cancelled, kurangi subtotal, dan pulihkan qty melalui `order_cancel_restore`.
 - Cancel item preparing/ready: alasan wajib, status menjadi cancelled, subtotal berkurang, stok tidak dipulihkan. Item served tidak bisa dibatalkan.
-- Cancel order pending: pulihkan hanya item yang belum berstatus cancelled, lalu tandai item-item itu cancelled dan subtotal menjadi nol. Movement restore untuk item cancelled yang sebelumnya sudah dipulihkan tidak boleh dibuat lagi.
+- Cancel order pending: pulihkan hanya item yang belum berstatus cancelled, lalu tandai item-item itu cancelled. Subtotal dibekukan pada nilai saat pembatalan. Movement restore untuk item cancelled yang sebelumnya sudah dipulihkan tidak boleh dibuat lagi.
 - Cancel order preparing/ready: alasan wajib; pulihkan hanya item yang masih pending dan belum cancelled. Item preparing/ready sudah dianggap diproses dan stok tidak dipulihkan.
 - Semua baris order/item dipertahankan untuk audit. Checkout FASE 4 tidak boleh mengurangi stok lagi karena stok sudah berkurang saat item masuk.
 
@@ -156,7 +156,7 @@ Semua command DB `async AppResult<T>`; alur `commands → services → repositor
 
 | Langkah | Cakupan, command utama, dan tes wajib |
 |---|---|
-| **3.1a** | Buat `dining_tables`, `orders`, `order_items`, `order_status_history`, `order_item_status_history`, dan `order_sequences`; model/repository dasar. **Tidak menyentuh `inventory_movements`.** Tes fresh/upgrade tabel, constraint, FK, index, dan alokasi date yang diinjeksi. |
+| **3.1a** | Buat `dining_tables`, `orders`, `order_items`, `order_status_history`, `order_item_status_history`, dan `order_sequences`; model saja. **Tidak menyentuh `inventory_movements`.** Tes fresh/upgrade tabel, constraint, FK, index, history immutable, dan alokasi date yang diinjeksi. |
 | **3.1b** | Rebuild `inventory_movements`: tambah `order_add`, `order_cancel_restore`, `order_id`, `order_item_id`; pulihkan trigger/index/FK. Tes upgrade dengan ledger berisi data lama, trigger, FK, dan penolakan restore ganda. |
 | **3.2** | Meja: `create_dining_table`, `list_dining_tables`, `update_dining_table`, `set_dining_table_active`. Service/repository label trim/unik, aktif, dan larangan menonaktifkan meja terbuka. Tes per skenario termasuk race index jika relevan. |
 | **3.3** | Order dasar: `create_order`, `get_order`, `list_orders`, `list_open_orders`. Validasi dine-in/takeaway, meja aktif, kode harian, order pending dan history awal. Tes kode reset/increment dengan business date diinjeksi, FK/tabel, dan satu meja satu order. |
@@ -176,11 +176,11 @@ Susunan file: `models/dining_table.rs`, `models/order.rs`, repository/service/co
 
 ## 9. Pertanyaan terbuka / asumsi
 
-1. **Zona waktu bisnis:** desain memakai zona waktu lokal OS lewat SQLite `localtime`. Jika instalasi dapat berjalan pada mesin dengan zona berbeda dari lokasi restoran, perlu keputusan pengaturan zona bisnis tanpa dependency baru.
-2. **Item served dibatalkan:** rekomendasi ditolak karena sudah diserahkan ke pelanggan; item pending/preparing/ready mengikuti aturan yang disetujui.
+1. **Zona waktu bisnis:** disetujui memakai zona waktu OS sebagai zona bisnis V1; tanggal kode order dihitung dari waktu lokal OS, sedangkan timestamp tetap UTC.
+2. **Item served dibatalkan:** ditolak; item served tidak dapat dibatalkan.
 3. **Penutupan order tidak dibayar:** ditangani di FASE 4. FASE 4 harus menyediakan mekanisme eksplisit menutup order served yang tidak dibayar, mencatat alasan/closure history, melepas meja, dan tidak membuat movement stok baru.
-4. **Subtotal setelah order cancel:** rancangan mengurangi subtotal menjadi nol karena semua item menjadi cancelled; histori item tetap menyimpan line total snapshot. Minta konfirmasi bila laporan membutuhkan subtotal historis terpisah.
+4. **Subtotal setelah order cancel:** disetujui tetap beku pada nilai saat pembatalan. `line_total` item tetap tersimpan; invarian subtotal terhadap item non-cancelled hanya berlaku untuk order yang belum cancelled.
 
 ## Batas langkah ini
 
-Dokumen revisi Langkah 3.0 saja. Tidak ada kode, migration, atau tes FASE 3 yang dibuat. Implementasi 3.1a menunggu persetujuan desain akhir.
+Desain FASE 3 telah disetujui. Implementasi dibagi menjadi langkah kecil 3.1a sampai 3.6; setiap langkah memiliki tes SQLite terisolasi.
