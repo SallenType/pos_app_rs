@@ -121,13 +121,11 @@ Catatan: saat ini `commands/products.rs` masih berisi SQL langsung. Itu boleh un
 - [x] Repository untuk category, product, inventory, transaction; service kategori dan validasi produk; transaksi memakai repository/ledger.
 - [x] Command kategori CRUD dan produk get/update/stock adjustment/inventory history didaftarkan di Tauri.
 - [x] Pengujian SQLite terisolasi untuk migrasi fresh, upgrade 0002→0003, constraint/FK/index, soft delete kategori, stok, dan invoice sequence konkuren.
-- [ ] FASE 2 category/product/inventory backend — SIAP DITINJAU; jangan tandai selesai sebelum ditinjau pengguna.
-- [x] FASE 2 Tugas A — stock opname khusus selesai: movement `stock_opname`, physical stock tersimpan, ledger snapshot konsisten, hasil eksplisit dan atomik. Tugas B serta verifikasi cakupan penuh FASE 2 masih terbuka.
-- [x] FASE 2 Bagian B irisan 1 — tes category/product terpisah mencakup CRUD, delete, kategori aktif, SKU/barcode duplikat, validasi nilai, filter, sorting, pagination, dan kategori nonaktif. Bagian B irisan inventory/low-stock/migration masih terbuka.
-- [x] FASE 2 rekonstruksi LANGKAH 2 — tes kategori dan produk dibangun kembali; verifikasi 35/35 tes lulus. Tes inventory/transaction tetap terbuka dan FASE 2 BELUM SELESAI.
-- [x] FASE 2 rekonstruksi LANGKAH 3a — 23 tes inventory aktif dibangun kembali; suite 58 lulus, 1 diabaikan karena low-stock query tanpa status menyertakan produk nonaktif. Tes transaction tetap terbuka dan FASE 2 BELUM SELESAI.
-- [x] FASE 2 low-stock dan LANGKAH 3b — query low-stock tanpa status kini hanya menampilkan produk aktif; status eksplisit tetap dihormati. Tes transaksi dibangun kembali; satu tes tanggal kalender diabaikan karena validasi hanya memeriksa format. FASE 2 BELUM SELESAI.
-- [ ] FASE 2 penutupan — semua kriteria backend dan tes diperiksa; status SIAP DITINJAU, menunggu keputusan pengguna. FASE 3 belum dimulai.
+- [x] FASE 2 category/product/inventory backend — SELESAI (2026-12-21), setelah ditinjau dan dinyatakan selesai oleh pengguna.
+- [x] FASE 2 stock opname khusus — movement `stock_opname`, physical stock, selisih, alasan, stok akhir, dan history tercakup tes.
+- [x] FASE 2 tes category/product — CRUD, delete, kategori aktif, SKU/barcode, validasi, filter, sorting, dan pagination tercakup.
+- [x] FASE 2 tes inventory/transaction — ledger, rollback atomik, low-stock, migrasi, invoice sequence dan race transaksi tercakup; suite akhir 83/83 lulus.
+- [x] FASE 2 penutupan — selesai 2026-12-21 atas keputusan pengguna.
 - [x] Project Tauri v2 dibuat dengan template **React + TypeScript** (sebelumnya sempat Vanilla, sudah dibuat ulang).
 - [x] Tailwind CSS v4 terpasang dan terhubung ke Vite.
 - [x] shadcn/ui sudah di-`init` (alias `@` berfungsi).
@@ -150,13 +148,16 @@ Catatan: saat ini `commands/products.rs` masih berisi SQL langsung. Itu boleh un
 
 ### Roadmap
 1. [x] FASE 1 — Backend foundation.
-2. [ ] FASE 2 — Category, product, dan inventory menu/porsi restoran (sedang dikerjakan).
-3. [ ] FASE 3 — Order Management & Kitchen Workflow: dine-in/takeaway, meja, catatan item, kode order, tambah item ke order terbuka, Pending → Preparing → Ready → Served; Order terpisah dari Payment.
+2. [x] FASE 2 — Category, product, dan inventory menu/porsi restoran (SELESAI 2026-12-21).
+3. [ ] FASE 3 — SEDANG DIDESAIN (Langkah 3.0); implementasi menunggu persetujuan desain. Cakupan: Order Management & Kitchen Workflow; Order terpisah dari Payment.
 4. [ ] FASE 4 — Payment, Transaction & Receipt: pembayaran, diskon/pajak/service bila masuk V1, riwayat, struk pelanggan, tiket dapur, cetak ulang.
 5. [ ] Security Audit & Final Backend Verification.
 6. [ ] FASE 5 — Frontend; tidak dimulai sebelum audit dan verifikasi backend selesai.
 
 ---
+
+### Status FASE 3
+- [ ] FASE 3 — SEDANG DIDESAIN. Revisi keputusan desain dan rencana 3.1a–3.6 dicatat di `FASE_3_DESAIN.md`; implementasi belum dimulai dan 3.1a menunggu persetujuan akhir.
 
 ## 5. Rules (WAJIB DIIKUTI)
 
@@ -297,3 +298,4 @@ Spesifikasi:
 - 2026-12-21: LANGKAH 3a inventory selesai: 23 tes baru; suite 58 lulus dan 1 di-ignore. Ditemukan bug low-stock query yang memasukkan produk nonaktif jika status tidak difilter; tes reproduksi ditandai ignore. Rollback dibuktikan dengan trigger abort pada insert movement. Tes transaction masih terbuka; FASE 2 tetap BELUM SELESAI.
 - 2026-12-21: Low-stock diperbaiki: saat `low_stock=true` dan status tidak diberikan, hanya produk aktif yang lolos; filter status eksplisit dan query low-stock=false tidak berubah. LANGKAH 3b transaction: 17 tes baru, suite 77 lulus dan 1 di-ignore karena tanggal kalender mustahil diterima validator format. Checkout/stock-opname race serta invoice concurrency masing-masing diulang 20 kali tanpa gagal. `transaction_sequence_lock` dipakai checkout dan opname; stock in/out tidak memakainya. FASE 2 tetap BELUM SELESAI.
 - 2026-12-21: Penutupan FASE 2 dipersiapkan. Validasi tanggal transaksi kini menolak tanggal kalender mustahil dan menangani tahun kabisat. Stock in, stock out, dan adjustment kini mengambil `transaction_sequence_lock` sebelum perubahan. Tiga race test masing-masing lulus 20 pengulangan eksternal. Suite akhir 83/83 lulus; FASE 2 SIAP DITINJAU, bukan selesai.
+- 2026-12-21: Pengguna meninjau dan menyatakan FASE 2 SELESAI. FASE 3 berstatus BELUM DIMULAI, menunggu keputusan desain.
