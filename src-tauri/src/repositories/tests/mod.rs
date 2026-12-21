@@ -1,1 +1,12 @@
-
+#[cfg(test)]
+mod common;
+#[cfg(test)]
+mod migrations;
+#[cfg(test)]
+mod category;
+#[cfg(test)]
+mod product;
+#[cfg(test)]
+mod inventory;
+#[cfg(test)]
+mod transaction;

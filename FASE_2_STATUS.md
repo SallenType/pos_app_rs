@@ -2,6 +2,10 @@
 
 Dokumen ini mencatat kondisi implementasi setelah pekerjaan FASE 2 yang sudah dilakukan. FASE 2 **belum dinyatakan selesai**. Frontend dan FASE 3 belum dikerjakan.
 
+## Catatan rekonstruksi tes (2026-12-21)
+
+Langkah 1 rekonstruksi `repositories/tests/` BELUM SELESAI. Tes upgrade berurutan dengan data kategori yang sudah ada menemukan bahwa migration 0003 gagal di SQLite dengan `Cannot add a column with non-constant default`. Kode produksi dan migrasi tidak diubah; perlu peninjauan bug sebelum tes upgrade dapat lulus.
+
 ## Yang sudah dikerjakan
 
 ### Kategori
