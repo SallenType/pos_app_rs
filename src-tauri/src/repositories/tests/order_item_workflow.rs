@@ -292,8 +292,8 @@ async fn order_item_workflow_add_races_cancel_item_without_subtotal_or_stock_dri
         let add_pool=pool.clone();let add_oid=oid.clone();let cancel_pool=pool.clone();let cancel_id=old.clone();
         let adding=sqlx::__rt::spawn(async move {order::add_item(&add_pool,&add_oid,"p1",3,None,T2).await});
         let cancelling=sqlx::__rt::spawn(async move {order::cancel_item(&cancel_pool,&cancel_id,None,T2).await});
-        assert!(adding.await.is_ok(),"round {round}");
-        assert!(cancelling.await.is_ok(),"round {round}");
+        adding.await.expect("add failed in its AppResult");
+        cancelling.await.expect("cancel failed in its AppResult");
         let active_total:i64=sqlx::query_scalar("SELECT COALESCE(SUM(line_total),0) FROM order_items WHERE order_id=? AND status!='cancelled'").bind(&oid).fetch_one(&pool).await.unwrap();
         let subtotal:i64=sqlx::query_scalar("SELECT subtotal FROM orders WHERE id=?").bind(&oid).fetch_one(&pool).await.unwrap();
         assert_eq!(active_total,subtotal,"round {round}");assert_ledger(&pool).await;

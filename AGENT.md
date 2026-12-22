@@ -149,7 +149,7 @@ Catatan: saat ini `commands/products.rs` masih berisi SQL langsung. Itu boleh un
 ### Roadmap
 1. [x] FASE 1 — Backend foundation.
 2. [x] FASE 2 — Category, product, dan inventory menu/porsi restoran (SELESAI 2026-12-21).
-3. [ ] FASE 3 — SEDANG DIKERJAKAN; desain disetujui, Langkah 3.1a, 3.1b, 3.2, 3.3, 3.4, dan 3.5a selesai. Cakupan: Order Management & Kitchen Workflow; Order terpisah dari Payment.
+3. [ ] FASE 3 — SEDANG DIKERJAKAN; desain disetujui, Langkah 3.1a, 3.1b, 3.2, 3.3, 3.4, 3.5a, dan 3.5b selesai. Cakupan: Order Management & Kitchen Workflow; Order terpisah dari Payment.
 4. [ ] FASE 4 — Payment, Transaction & Receipt: pembayaran, diskon/pajak/service bila masuk V1, riwayat, struk pelanggan, tiket dapur, cetak ulang.
 5. [ ] Security Audit & Final Backend Verification.
 6. [ ] FASE 5 — Frontend; tidak dimulai sebelum audit dan verifikasi backend selesai.
@@ -164,6 +164,7 @@ Catatan: saat ini `commands/products.rs` masih berisi SQL langsung. Itu boleh un
 - [x] 3.3 selesai: create/get/list/open-orders, sequence kode order waktu bisnis lokal, validasi meja, history awal, empat command terdaftar, dan tes race sequence/meja lulus 20 putaran.
 - [x] 3.4 selesai: `add_order_item` menyimpan snapshot produk, history item pending, ledger `order_add` dan subtotal dalam satu transaksi terkunci. Tes validasi, stok, rollback, subtotal/ledger, dan tiga race 20 putaran lulus; suite 147/147 lulus. FASE 3 tetap BELUM SELESAI.
 - [x] 3.5a selesai: transisi status order maju dengan cascade selektif, validasi served, pembatalan order, restore stok item pending, history atomik, dan penutupan meja. Migration 0009 mengizinkan hanya `order_cancel_restore` mengubah stok produk nonaktif. Dua puluh tes baru mencakup migration dan workflow; suite 167/167 lulus. FASE 3 tetap BELUM SELESAI.
+- [x] 3.5b selesai: transisi status item satu langkah, pembatalan item sesuai status, restore stok pending, pengurangan subtotal, history atomik, dan `get_order` memuat history item. Empat tes race item masing-masing lulus 20 putaran. Enam belas tes baru; suite 183/183 lulus, `cargo check` lulus. FASE 3 tetap BELUM SELESAI.
 - Keputusan V1: zona waktu OS mesin aplikasi adalah zona bisnis untuk tanggal kode order; timestamp tersimpan tetap UTC.
 - Keputusan V1: produk boleh dinonaktifkan saat dipakai order terbuka; restore stok melalui `order_cancel_restore` tetap berlaku.
 - Keputusan V1: pembatalan item berstatus `served` ditolak.
@@ -318,3 +319,4 @@ Spesifikasi:
 - 2026-12-21: Keputusan pengguna menetapkan produk boleh dinonaktifkan saat masih dipakai order terbuka; `order_cancel_restore` harus tetap memulihkan stok.
 - 2026-12-21: Migration 0009 mengganti hanya trigger `inventory_movements_apply_insert`; syarat aktif dilonggarkan hanya untuk `order_cancel_restore`. Enam tes migration membuktikan upgrade/data ledger, trigger/index, tipe movement produk nonaktif, dan FK.
 - 2026-12-21: Langkah 3.5a selesai. Ditambahkan `transition_order_status` dan `cancel_order`, history status order/item di `get_order`, cascade satu langkah, guard menuju served, pembatalan dengan alasan sesuai status, restore item pending, serta transaksi terkunci. Empat belas tes workflow termasuk tiga race 20 putaran lulus; total suite 167/167. FASE 3 tetap BELUM SELESAI.
+- 2026-12-22: Langkah 3.5b selesai. `transition_order_item_status` dan `cancel_order_item` memakai alur command → service → repository, transaksi terkunci, history item, subtotal, dan ledger restore atomik. Enam belas tes workflow mencakup validasi, rollback, invarian, item pada order served, serta empat race masing-masing 20 putaran; suite 183/183 dan `cargo check` lulus. FASE 3 tetap BELUM SELESAI.
