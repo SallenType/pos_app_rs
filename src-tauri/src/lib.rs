@@ -57,6 +57,7 @@ pub fn run() {
             commands::orders::cancel_order,
             commands::orders::transition_order_item_status,
             commands::orders::cancel_order_item,
+            commands::kitchen::list_kitchen_queue,
             commands::transactions::create_transaction,
             commands::transactions::get_transaction,
             commands::transactions::list_transactions,

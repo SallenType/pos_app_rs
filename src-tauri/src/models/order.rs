@@ -153,3 +153,37 @@ pub struct OrderPage {
     pub limit: i64,
     pub total: i64,
 }
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KitchenQueueItem {
+    pub order_item_id: String,
+    pub order_id: String,
+    pub order_code: String,
+    pub order_type: OrderType,
+    pub dining_table_label: Option<String>,
+    pub customer_name: Option<String>,
+    pub product_name: String,
+    pub qty: i64,
+    pub notes: Option<String>,
+    pub status: OrderItemStatus,
+    pub created_at: String,
+    pub status_changed_at: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KitchenQueueStatusCount {
+    pub status: OrderItemStatus,
+    pub count: i64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KitchenQueuePage {
+    pub items: Vec<KitchenQueueItem>,
+    pub status_counts: Vec<KitchenQueueStatusCount>,
+    pub page: i64,
+    pub limit: i64,
+    pub total: i64,
+}

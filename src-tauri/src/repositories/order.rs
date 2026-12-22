@@ -1,8 +1,9 @@
 use crate::{
     error::{AppError, AppResult},
     models::order::{
-        Order, OrderDetail, OrderItem, OrderItemStatus, OrderListItem, OrderStatus,
-        OrderItemStatusHistory, OrderStatusHistory, OrderType,
+        KitchenQueueItem, KitchenQueueStatusCount, Order, OrderDetail, OrderItem,
+        OrderItemStatus, OrderListItem, OrderStatus, OrderItemStatusHistory,
+        OrderStatusHistory, OrderType,
     },
 };
 use sqlx::{AssertSqlSafe, FromRow, Sqlite, SqliteConnection, SqlitePool, Transaction};
@@ -71,6 +72,28 @@ struct OrderItemStatusHistoryRow {
     to_status: String,
     reason: Option<String>,
     changed_at: String,
+}
+
+#[derive(FromRow)]
+struct KitchenQueueRow {
+    order_item_id: String,
+    order_id: String,
+    order_code: String,
+    order_type: String,
+    dining_table_label: Option<String>,
+    customer_name: Option<String>,
+    product_name: String,
+    qty: i64,
+    notes: Option<String>,
+    status: String,
+    created_at: String,
+    status_changed_at: String,
+}
+
+#[derive(FromRow)]
+struct KitchenQueueCountRow {
+    status: String,
+    count: i64,
 }
 
 const ORDER_COLUMNS: &str = "o.id,o.order_code,o.order_type,o.dining_table_id,o.customer_name, \
@@ -721,4 +744,83 @@ pub async fn open(db: &SqlitePool) -> AppResult<Vec<OrderListItem>> {
         .fetch_all(db)
         .await?;
     rows.into_iter().map(list_item_from_row).collect()
+}
+
+pub async fn kitchen_queue(
+    db: &SqlitePool,
+    statuses: &[&str],
+    order_type: Option<&str>,
+    dining_table_id: Option<&str>,
+    limit: i64,
+    offset: i64,
+    sort: &str,
+    ascending: bool,
+) -> AppResult<(Vec<KitchenQueueItem>, Vec<KitchenQueueStatusCount>, i64)> {
+    let marks = std::iter::repeat_n("?", statuses.len()).collect::<Vec<_>>().join(",");
+    let where_clause = format!(
+        "i.status IN ({marks}) AND i.status!='cancelled' AND o.status!='pending' \
+         AND o.status!='cancelled' AND o.closed_at IS NULL \
+         AND (? IS NULL OR o.order_type=?) AND (? IS NULL OR o.dining_table_id=?)"
+    );
+    let order_by = match sort {
+        "order_code" => "o.order_code",
+        "status" => "i.status",
+        "product_name" => "i.product_name COLLATE NOCASE",
+        _ => "i.created_at",
+    };
+    let direction = if ascending { "ASC" } else { "DESC" };
+    let sql = format!(
+        "SELECT i.id AS order_item_id,i.order_id,o.order_code,o.order_type,t.label AS dining_table_label, \
+         o.customer_name,i.product_name,i.qty,i.notes,i.status,i.created_at, \
+         COALESCE((SELECT h.changed_at FROM order_item_status_history h WHERE h.order_item_id=i.id \
+                   ORDER BY h.rowid DESC LIMIT 1),i.created_at) AS status_changed_at \
+         FROM order_items i JOIN orders o ON o.id=i.order_id \
+         LEFT JOIN dining_tables t ON t.id=o.dining_table_id WHERE {where_clause} \
+         ORDER BY {order_by} {direction},i.created_at ASC,i.id ASC LIMIT ? OFFSET ?"
+    );
+    let mut query = sqlx::query_as::<_, KitchenQueueRow>(AssertSqlSafe(sql));
+    for status in statuses { query = query.bind(status); }
+    let rows = query
+        .bind(order_type).bind(order_type)
+        .bind(dining_table_id).bind(dining_table_id)
+        .bind(limit).bind(offset)
+        .fetch_all(db).await?;
+
+    let count_sql = format!(
+        "SELECT i.status,COUNT(*) AS count FROM order_items i JOIN orders o ON o.id=i.order_id \
+         WHERE {where_clause} GROUP BY i.status ORDER BY i.status"
+    );
+    let mut count_query = sqlx::query_as::<_, KitchenQueueCountRow>(AssertSqlSafe(count_sql));
+    for status in statuses { count_query = count_query.bind(status); }
+    let count_rows = count_query
+        .bind(order_type).bind(order_type)
+        .bind(dining_table_id).bind(dining_table_id)
+        .fetch_all(db).await?;
+    let counts = count_rows.into_iter().map(|row| {
+        Ok(KitchenQueueStatusCount {
+            status: OrderItemStatus::try_from(row.status.as_str())
+                .map_err(|_| AppError::Validation("Status item pesanan di database tidak valid".into()))?,
+            count: row.count,
+        })
+    }).collect::<AppResult<Vec<_>>>()?;
+    let total = counts.iter().map(|count| count.count).sum();
+    let items = rows.into_iter().map(|row| {
+        Ok(KitchenQueueItem {
+            order_item_id: row.order_item_id,
+            order_id: row.order_id,
+            order_code: row.order_code,
+            order_type: OrderType::try_from(row.order_type.as_str())
+                .map_err(|_| AppError::Validation("Jenis pesanan di database tidak valid".into()))?,
+            dining_table_label: row.dining_table_label,
+            customer_name: row.customer_name,
+            product_name: row.product_name,
+            qty: row.qty,
+            notes: row.notes,
+            status: OrderItemStatus::try_from(row.status.as_str())
+                .map_err(|_| AppError::Validation("Status item pesanan di database tidak valid".into()))?,
+            created_at: row.created_at,
+            status_changed_at: row.status_changed_at,
+        })
+    }).collect::<AppResult<Vec<_>>>()?;
+    Ok((items, counts, total))
 }

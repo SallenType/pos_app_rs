@@ -24,3 +24,9 @@ mod orders;
 mod order_items;
 #[cfg(test)]
 mod order_item_workflow;
+#[cfg(test)]
+mod invariants;
+#[cfg(test)]
+mod kitchen_queue;
+#[cfg(test)]
+mod order_lifecycle;

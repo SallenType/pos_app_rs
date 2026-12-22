@@ -1,7 +1,8 @@
 use crate::{
     error::{AppError, AppResult},
     models::order::{
-        NewOrder, OrderDetail, OrderListItem, OrderPage, OrderStatus, OrderType,
+        KitchenQueuePage, NewOrder, OrderDetail, OrderItemStatus, OrderListItem,
+        OrderPage, OrderStatus, OrderType,
     },
     repositories::order as repo,
 };
@@ -170,6 +171,46 @@ fn pagination(page: i64, limit: i64) -> AppResult<(i64, i64, i64)> {
 
 pub async fn list_open(db: &sqlx::SqlitePool) -> AppResult<Vec<OrderListItem>> {
     repo::open(db).await
+}
+
+pub async fn kitchen_queue(
+    db: &sqlx::SqlitePool,
+    statuses: Option<Vec<OrderItemStatus>>,
+    order_type: Option<OrderType>,
+    dining_table_id: Option<String>,
+    page: i64,
+    limit: i64,
+    sort: Option<String>,
+    ascending: Option<bool>,
+) -> AppResult<KitchenQueuePage> {
+    let statuses = statuses.unwrap_or_else(|| vec![
+        OrderItemStatus::Pending,
+        OrderItemStatus::Preparing,
+        OrderItemStatus::Ready,
+    ]);
+    if statuses.is_empty() || statuses.iter().any(|status| *status == OrderItemStatus::Cancelled) {
+        return Err(AppError::Validation("Filter status antrean dapur tidak valid".into()));
+    }
+    let (page, limit, offset) = pagination(page, limit)?;
+    let statuses = statuses.iter().map(|status| status.as_str()).collect::<Vec<_>>();
+    let sort = match sort.as_deref() {
+        Some("order_code") => "order_code",
+        Some("status") => "status",
+        Some("product_name") => "product_name",
+        _ => "created_at",
+    };
+    let ascending = ascending.unwrap_or(true);
+    let (items, status_counts, total) = repo::kitchen_queue(
+        db,
+        &statuses,
+        order_type.map(OrderType::as_str),
+        dining_table_id.as_deref(),
+        limit,
+        offset,
+        sort,
+        ascending,
+    ).await?;
+    Ok(KitchenQueuePage { items, status_counts, page, limit, total })
 }
 
 pub async fn add_item(
