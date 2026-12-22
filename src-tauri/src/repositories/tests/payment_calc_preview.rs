@@ -17,7 +17,7 @@ const TODAY: &str = "2026-12-22";
 
 async fn pool_v10() -> SqlitePool {
     let pool = test_pool().await;
-    migrate_to(&pool, 10).await;
+    migrate_to(&pool, 11).await;
     pool
 }
 

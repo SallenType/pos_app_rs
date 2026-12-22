@@ -236,11 +236,12 @@ Catatan: saat ini `commands/products.rs` masih berisi SQL langsung. Itu boleh un
 | `preview_order_payment` | `order_id`, `discount_id?` | Baca-saja tanpa lock tulis; menghitung total dengan tarif/diskon valid hari ini (tanggal lokal OS), melaporkan `is_store_configured`, `can_pay`, dan `blocking_reason`. |
 | `list_selectable_discounts` | — | Hanya diskon aktif yang berlaku pada tanggal lokal OS hari ini (`valid_from..valid_until` inklusif). |
 | `pay_order` | `order_id`, `discount_id?`, `payment_method`, `paid`, `actor_label?` | Transaksi ber-lock atomik: validasi `is_configured`, order `served` terbuka belum dibayar, semua item aktif `served`, diskon valid, hitung ulang total, invoice lokal, simpan snapshot struk JSON (`receipt_text` NULL sampai 4.7a), tutup `orders.closed_at`, **tanpa** movement stok. |
+| `close_order_unpaid` | `order_id`, `reason`, `actor_label?` | Tutup order `served` tanpa bayar (append-only `order_closure_history`, set `orders.closed_at`/`close_reason`), alasan trim 1..200, `actor_label` trim maks 50, **tanpa** transaksi/movement/restore stok. |
 | `create_transaction` | `input` | Keranjang tak kosong; qty positif; produk aktif/stok cukup; discount/paid/payment divalidasi; stok lewat `sale`. |
 | `get_transaction` | `id` | Transaksi harus ada. |
 | `list_transactions` | `page?`, `page_size?`, `from_date?`, `to_date?` | Tanggal valid/rentang benar; pagination terbatas. |
 
-Total 46 command terdaftar. Command DB async mengembalikan `AppResult<T>`.
+Total 47 command terdaftar. Command DB async mengembalikan `AppResult<T>`.
 
 > **Catatan Security Audit:** Guard internal `services::settings::authorize_owner_settings(&state)` pada V1 masih mengizinkan semua pemanggilan dan **BUKAN autentikasi nyata**. Command pengaturan toko dan diskon master tidak menerima argumen PIN; implementasi sesi PIN pemilik ditunda ke tahap Security Audit agar kontrak command tidak berubah.
 

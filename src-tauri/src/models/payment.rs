@@ -59,6 +59,17 @@ pub struct ReceiptSnapshot {
     pub actor_label: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct OrderClosure {
+    pub id: String,
+    pub order_id: String,
+    pub closure_type: String,
+    pub reason: String,
+    pub actor_label: Option<String>,
+    pub closed_at: String,
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct OrderPaymentPreview {

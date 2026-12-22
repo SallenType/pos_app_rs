@@ -17,7 +17,7 @@ pub async fn migrate_to(pool: &SqlitePool, version: i64) {
 
 pub async fn migrated_pool() -> SqlitePool {
     let pool = test_pool().await;
-    migrate_to(&pool, 10).await;
+    migrate_to(&pool, 11).await;
     pool
 }
 

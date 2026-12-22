@@ -2,7 +2,7 @@ use crate::{
     error::AppResult,
     models::{
         discount::Discount,
-        payment::{OrderPaymentPreview, PayOrderInput},
+        payment::{OrderClosure, OrderPaymentPreview, PayOrderInput},
         transaction::Transaction,
     },
     services::payment,
@@ -59,4 +59,18 @@ pub async fn pay_order(
         &timestamp_utc,
     )
     .await
+}
+
+#[tauri::command]
+pub async fn close_order_unpaid(
+    state: State<'_, AppState>,
+    order_id: String,
+    reason: String,
+    actor_label: Option<String>,
+) -> AppResult<OrderClosure> {
+    let timestamp_utc: String =
+        sqlx::query_scalar("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')")
+            .fetch_one(&state.db)
+            .await?;
+    payment::close_order_unpaid(&state.db, &order_id, &reason, actor_label, &timestamp_utc).await
 }

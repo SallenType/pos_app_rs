@@ -2,7 +2,9 @@ use crate::{
     error::{AppError, AppResult},
     models::{
         discount::{Discount, DiscountType},
-        payment::{OrderPaymentPreview, PayOrderInput, ReceiptItemSnapshot, ReceiptSnapshot},
+        payment::{
+            OrderClosure, OrderPaymentPreview, PayOrderInput, ReceiptItemSnapshot, ReceiptSnapshot,
+        },
         store_settings::StoreSettings,
         transaction::{Transaction, TransactionItem, TransactionSource},
     },
@@ -434,6 +436,102 @@ pub async fn pay_order(
         created_at: timestamp_utc.to_owned(),
         items: tx_items,
     })
+}
+
+/// Menutup order `served` tanpa pembayaran (append-only `order_closure_history`).
+/// Tidak membuat transaksi, tidak menulis movement stok, dan tidak memulihkan stok.
+pub async fn close_order_unpaid(
+    pool: &SqlitePool,
+    order_id: &str,
+    reason: &str,
+    actor_label: Option<String>,
+    timestamp_utc: &str,
+) -> AppResult<OrderClosure> {
+    let order_id = order_id.trim();
+    if order_id.is_empty() {
+        return Err(AppError::Validation("ID order tidak valid".into()));
+    }
+    let reason = reason.trim();
+    if reason.is_empty() {
+        return Err(AppError::Validation(
+            "Alasan tutup tanpa bayar wajib diisi".into(),
+        ));
+    }
+    if reason.chars().count() > 200 {
+        return Err(AppError::Validation(
+            "Alasan tutup tanpa bayar maksimal 200 karakter".into(),
+        ));
+    }
+    let actor_label = normalize_actor_label(actor_label)?;
+
+    let mut tx = pool.begin().await?;
+    // Langkah SQL pertama setelah BEGIN: serialisasi seluruh transaksi tulis.
+    sqlx::query("UPDATE transaction_sequence_lock SET value = value WHERE id = 1")
+        .execute(&mut *tx)
+        .await?;
+
+    let order_row = sqlx::query("SELECT id, status, closed_at FROM orders WHERE id = ?")
+        .bind(order_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Order tidak ditemukan".into()))?;
+    let order_status: String = order_row.try_get("status")?;
+    let closed_at: Option<String> = order_row.try_get("closed_at")?;
+
+    let has_payment: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM transactions WHERE order_id = ?")
+            .bind(order_id)
+            .fetch_one(&mut *tx)
+            .await?;
+    if has_payment > 0 {
+        return Err(AppError::Validation("Order sudah dibayar".into()));
+    }
+    let has_closure: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM order_closure_history WHERE order_id = ?")
+            .bind(order_id)
+            .fetch_one(&mut *tx)
+            .await?;
+    if has_closure > 0 {
+        return Err(AppError::Validation(
+            "Order sudah ditutup tanpa bayar".into(),
+        ));
+    }
+    if order_status == "cancelled" {
+        return Err(AppError::Validation("Order sudah dibatalkan".into()));
+    }
+    if closed_at.is_some() {
+        return Err(AppError::Validation("Order sudah ditutup".into()));
+    }
+    if order_status != "served" {
+        return Err(AppError::Validation(
+            "Hanya order berstatus served yang dapat ditutup tanpa bayar".into(),
+        ));
+    }
+
+    let id = Uuid::new_v4().to_string();
+    let closure: OrderClosure = sqlx::query_as(
+        "INSERT INTO order_closure_history (id, order_id, closure_type, reason, actor_label, closed_at) \
+         VALUES (?, ?, 'unpaid_void', ?, ?, ?) \
+         RETURNING *",
+    )
+    .bind(&id)
+    .bind(order_id)
+    .bind(reason)
+    .bind(&actor_label)
+    .bind(timestamp_utc)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    sqlx::query("UPDATE orders SET closed_at = ?, close_reason = ?, updated_at = ? WHERE id = ?")
+        .bind(timestamp_utc)
+        .bind(reason)
+        .bind(timestamp_utc)
+        .bind(order_id)
+        .execute(&mut *tx)
+        .await?;
+
+    tx.commit().await?;
+    Ok(closure)
 }
 
 fn normalize_actor_label(value: Option<String>) -> AppResult<Option<String>> {

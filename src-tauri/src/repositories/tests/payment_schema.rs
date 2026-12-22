@@ -11,7 +11,7 @@ use sqlx::SqlitePool;
 
 async fn v10_pool() -> SqlitePool {
     let pool = test_pool().await;
-    migrate_to(&pool, 10).await;
+    migrate_to(&pool, 11).await;
     pool
 }
 
@@ -40,16 +40,16 @@ async fn seed_order_fixture(pool: &SqlitePool) -> (&'static str, &'static str, &
 }
 
 #[sqlx::test]
-async fn phase4_fresh_schema_reaches_v10_and_omits_later_subphase_tables() {
+async fn phase4_fresh_schema_reaches_v11_and_omits_later_subphase_tables() {
     let pool = v10_pool().await;
 
     let version: i64 = sqlx::query_scalar("SELECT MAX(version) FROM _sqlx_migrations")
         .fetch_one(&pool)
         .await
         .unwrap();
-    assert_eq!(version, 10);
+    assert_eq!(version, 11);
 
-    for table in ["store_settings", "discounts"] {
+    for table in ["store_settings", "discounts", "order_closure_history"] {
         let count: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?")
                 .bind(table)
@@ -60,7 +60,6 @@ async fn phase4_fresh_schema_reaches_v10_and_omits_later_subphase_tables() {
     }
 
     for deferred in [
-        "order_closure_history",
         "kitchen_ticket_batches",
         "kitchen_ticket_batch_items",
         "document_print_logs",
@@ -71,7 +70,7 @@ async fn phase4_fresh_schema_reaches_v10_and_omits_later_subphase_tables() {
                 .fetch_one(&pool)
                 .await
                 .unwrap();
-        assert_eq!(count, 0, "table {deferred} must not exist in 4.1");
+        assert_eq!(count, 0, "table {deferred} must not exist in 4.5");
     }
 
     let settings: StoreSettings = sqlx::query_as("SELECT * FROM store_settings WHERE id = 1")

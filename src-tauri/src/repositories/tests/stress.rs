@@ -26,7 +26,7 @@ async fn stress_pool(seed: u64) -> (SqlitePool, PathBuf, Vec<String>, Vec<String
     let path = std::env::temp_dir().join(format!("pos-app-stress-{seed}-{}.sqlite", uuid::Uuid::new_v4()));
     let options = SqliteConnectOptions::new().filename(&path).create_if_missing(true).foreign_keys(true).busy_timeout(Duration::from_secs(15));
     let pool = SqlitePoolOptions::new().max_connections(12).connect_with(options).await.unwrap();
-    migrate_to(&pool, 10).await;
+    migrate_to(&pool, 11).await;
     let mut products = Vec::new();
     for index in 0..3 {
         let created = product::create(&pool, NewProduct {
