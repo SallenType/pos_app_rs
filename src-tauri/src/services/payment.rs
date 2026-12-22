@@ -508,6 +508,19 @@ pub async fn close_order_unpaid(
         ));
     }
 
+    let unserved_active_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM order_items \
+         WHERE order_id = ? AND status != 'cancelled' AND status != 'served'",
+    )
+    .bind(order_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if unserved_active_count > 0 {
+        return Err(AppError::Validation(
+            "Masih ada item aktif yang belum disajikan. Batalkan item tersebut terlebih dahulu sebelum menutup order tanpa bayar.".into(),
+        ));
+    }
+
     let id = Uuid::new_v4().to_string();
     let closure: OrderClosure = sqlx::query_as(
         "INSERT INTO order_closure_history (id, order_id, closure_type, reason, actor_label, closed_at) \

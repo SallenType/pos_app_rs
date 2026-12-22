@@ -506,18 +506,150 @@ async fn close_order_unpaid_concurrency_races_for_twenty_rounds() {
             order::add_item(&p2, &o2, &pr, 1, None, T2).await
         });
         let (close_ok, add_ok) = (h_close_a.await.is_ok(), h_add_a.await.is_ok());
-        assert!(close_ok, "close_order_unpaid must succeed when header is served");
-        let item_count: i64 =
-            sqlx::query_scalar("SELECT COUNT(*) FROM order_items WHERE order_id = ?")
-                .bind(&ord_ca)
-                .fetch_one(&pool)
-                .await
-                .unwrap();
-        // If add_item won the lock first, 2 items exist; if close won first, add_item was rejected.
-        assert_eq!(item_count, if add_ok { 2 } else { 1 });
+        // add dulu -> item pending membuat close ditolak; close dulu -> closed_at membuat add ditolak
+        assert_ne!(close_ok, add_ok, "round {round}: exactly one of close/add_item must succeed");
     }
 
     assert_all_invariants(&pool).await.unwrap();
     pool.close().await;
     let _ = std::fs::remove_file(path);
+}
+
+async fn add_extra_item(pool: &SqlitePool, order_id: &str, product_id: &str) -> String {
+    let detail = order::add_item(pool, order_id, product_id, 1, Some("tambahan".into()), T1)
+        .await
+        .unwrap();
+    detail
+        .items
+        .into_iter()
+        .find(|i| i.status == crate::models::order::OrderItemStatus::Pending)
+        .unwrap()
+        .id
+}
+
+#[sqlx::test]
+async fn close_order_unpaid_rejects_active_pending_item_then_succeeds_after_cancel_with_restore() {
+    let pool = pool_v11().await;
+    let prod = make_product(&pool, "Nasi Campur", 20_000, 10).await;
+    let (ord, _) = make_served_dine_in(&pool, "IP1", &prod, 1).await;
+    let extra_id = add_extra_item(&pool, &ord, &prod).await;
+    let stock_with_extra: i64 = sqlx::query_scalar("SELECT stock FROM products WHERE id = ?")
+        .bind(&prod)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(stock_with_extra, 8);
+
+    let err = payment::close_order_unpaid(&pool, &ord, "tutup", None, T2)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, AppError::Validation(_)));
+    assert!(err.to_string().contains("belum disajikan"));
+
+    order::cancel_item(&pool, &extra_id, Some("batal tambahan".into()), T2)
+        .await
+        .unwrap();
+    let stock_after_cancel: i64 = sqlx::query_scalar("SELECT stock FROM products WHERE id = ?")
+        .bind(&prod)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(stock_after_cancel, 9);
+
+    payment::close_order_unpaid(&pool, &ord, "tutup setelah batal", None, T2)
+        .await
+        .unwrap();
+    assert_all_invariants(&pool).await.unwrap();
+}
+
+#[sqlx::test]
+async fn close_order_unpaid_rejects_active_preparing_item_then_succeeds_after_cancel() {
+    let pool = pool_v11().await;
+    let prod = make_product(&pool, "Ayam Bakar", 25_000, 10).await;
+    let (ord, _) = make_served_dine_in(&pool, "IP2", &prod, 1).await;
+    let extra_id = add_extra_item(&pool, &ord, &prod).await;
+    order::transition_item_status(&pool, &extra_id, "preparing", T1)
+        .await
+        .unwrap();
+
+    let err = payment::close_order_unpaid(&pool, &ord, "tutup", None, T2)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, AppError::Validation(_)));
+    assert!(err.to_string().contains("belum disajikan"));
+
+    order::cancel_item(&pool, &extra_id, Some("batal preparing".into()), T2)
+        .await
+        .unwrap();
+    payment::close_order_unpaid(&pool, &ord, "tutup setelah batal", None, T2)
+        .await
+        .unwrap();
+    assert_all_invariants(&pool).await.unwrap();
+}
+
+#[sqlx::test]
+async fn close_order_unpaid_rejects_active_ready_item_then_succeeds_after_cancel() {
+    let pool = pool_v11().await;
+    let prod = make_product(&pool, "Ikan Goreng", 30_000, 10).await;
+    let (ord, _) = make_served_dine_in(&pool, "IP3", &prod, 1).await;
+    let extra_id = add_extra_item(&pool, &ord, &prod).await;
+    order::transition_item_status(&pool, &extra_id, "preparing", T1)
+        .await
+        .unwrap();
+    order::transition_item_status(&pool, &extra_id, "ready", T1)
+        .await
+        .unwrap();
+
+    let err = payment::close_order_unpaid(&pool, &ord, "tutup", None, T2)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, AppError::Validation(_)));
+    assert!(err.to_string().contains("belum disajikan"));
+
+    order::cancel_item(&pool, &extra_id, Some("batal ready".into()), T2)
+        .await
+        .unwrap();
+    payment::close_order_unpaid(&pool, &ord, "tutup setelah batal", None, T2)
+        .await
+        .unwrap();
+    assert_all_invariants(&pool).await.unwrap();
+}
+
+#[sqlx::test]
+async fn list_kitchen_queue_excludes_orders_closed_without_payment() {
+    let pool = pool_v11().await;
+    let prod = make_product(&pool, "Rawon", 22_000, 10).await;
+    let (ord, _) = make_served_dine_in(&pool, "KQ1", &prod, 1).await;
+
+    let before = order::kitchen_queue(
+        &pool,
+        Some(vec![crate::models::order::OrderItemStatus::Served]),
+        None,
+        None,
+        1,
+        50,
+        Some("created_at".into()),
+        Some(true),
+    )
+    .await
+    .unwrap();
+    assert!(before.items.iter().any(|i| i.order_id == ord));
+
+    payment::close_order_unpaid(&pool, &ord, "tutup tanpa bayar", None, T2)
+        .await
+        .unwrap();
+
+    let after = order::kitchen_queue(
+        &pool,
+        Some(vec![crate::models::order::OrderItemStatus::Served]),
+        None,
+        None,
+        1,
+        50,
+        Some("created_at".into()),
+        Some(true),
+    )
+    .await
+    .unwrap();
+    assert!(after.items.iter().all(|i| i.order_id != ord));
 }

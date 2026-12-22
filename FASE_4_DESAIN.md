@@ -154,7 +154,7 @@ Keputusan: order hanya dapat dibayar bila header order berstatus `served`, belum
 
 Pembayaran, transaksi/item snapshot, snapshot struk, dan pengisian `orders.closed_at` commit atomik. Status order tetap `served`; tidak ada status `paid` baru di order V1. Meja dianggap bebas karena query FASE 3 mendefinisikan order terbuka dengan `closed_at IS NULL`.
 
-Tutup tanpa bayar hanya untuk order `served`, belum closed, belum punya payment, dan dengan alasan trim nonkosong maks 200 karakter. Aksi menyimpan `order_closure_history`, `close_reason`, dan `closed_at` dalam satu transaksi; stok tidak dipulihkan. Order tetap berstatus `served` untuk menjelaskan alur dapur, tetapi bukan lagi order terbuka.
+Tutup tanpa bayar hanya untuk order `served`, belum closed, belum punya payment, dan dengan alasan trim nonkosong maks 200 karakter. Jika terdapat item aktif, seluruh item aktif wajib berstatus `served`; bila masih ada item aktif `pending`/`preparing`/`ready`, aksi ditolak dengan pesan Bahasa Indonesia yang menyarankan membatalkan item tersebut terlebih dahulu. Order yang seluruh itemnya sudah dibatalkan (tidak ada item aktif) tetap boleh ditutup tanpa bayar karena tidak ada yang ditagih. Aksi menyimpan `order_closure_history`, `close_reason`, dan `closed_at` dalam satu transaksi; stok tidak dipulihkan. Order tetap berstatus `served` untuk menjelaskan alur dapur, tetapi bukan lagi order terbuka.
 
 Refund/void sesudah payment bukan `cancel_order` dan bukan fitur ini: diperlukan kebijakan kas, audit pembalikan, status payment/refund, nomor dokumen, dan perlakuan menu yang sudah disajikan. Disarankan ditunda ke subfase terpisah; sampai itu ada, transaksi payment bersifat final dan tidak dapat dihapus/diubah lewat API biasa.
 
