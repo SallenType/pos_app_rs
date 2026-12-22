@@ -30,3 +30,5 @@ mod invariants;
 mod kitchen_queue;
 #[cfg(test)]
 mod order_lifecycle;
+#[cfg(test)]
+mod stress;

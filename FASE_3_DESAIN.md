@@ -1,6 +1,6 @@
 # FASE 3 — Desain Order Management & Kitchen Workflow
 
-**Status:** desain disetujui; Langkah 3.5b diterima. Implementasi 3.6a tersedia tetapi BELUM SELESAI karena kriteria pelepasan meja untuk order served bertentangan dengan aturan pembatalan dan invariant f. Langkah 3.6b belum dikerjakan.
+**Status:** seluruh cakupan backend FASE 3, termasuk langkah 3.6a dan 3.6b, siap ditinjau. FASE 3 belum dinyatakan selesai; keputusan penutupan akhir ada pada pengguna.
 
 ## 1. Batas cakupan dan keputusan yang ditetapkan
 
@@ -163,8 +163,8 @@ Semua command DB `async AppResult<T>`; alur `commands → services → repositor
 | **3.3** | Order dasar: `create_order`, `get_order`, `list_orders`, `list_open_orders`. Validasi dine-in/takeaway, meja aktif, kode harian, order pending dan history awal. Tes kode reset/increment dengan business date diinjeksi, FK/tabel, dan satu meja satu order. |
 | **3.4** | Item: `add_order_item`, `cancel_order_item`, `get_order_item_status_history`. Snapshot, qty 1–999, `checked_mul`, ledger, pemulihan sekali, pembatalan berdasarkan status, subtotal excludes cancelled. Tes rollback stok+item+subtotal+ledger dan invariant subtotal. |
 | **3.5** | Workflow: `transition_order_status`, `transition_order_item_status`, `cancel_order`, `get_order_status_history`. Cascade satu langkah di belakang, guard order served, alasan cancel, no-backward, item cancellation, dan restore selektif. Tes setiap transisi valid/tidak valid serta history atomik. |
-| **3.6a** | Antrean dapur baca-saja berisi item aktif dari order yang sudah meninggalkan pending, filter/sort/pagination/hitungan status; pemeriksa invarian SQL dan tes siklus hidup dine-in/takeaway, stok, cancel, snapshot, dan konsistensi query. Tidak menambah Payment/UI. |
-| **3.6b** | Khusus tes integrasi/konkurensi: race order per meja, add/cancel item vs checkout/stock, sequence, status order/item bersamaan, dan konsistensi ledger/subtotal. Semua skenario berulang dan memakai DB file sementara multi-koneksi bila perlu. Tidak dikerjakan pada langkah 3.6a. |
+| **3.6a** | Antrean dapur baca-saja berisi item aktif dari order yang sudah meninggalkan pending; default status pending/preparing/ready, served jika diminta; filter tipe/meja, pagination, sorting allowlist, FIFO, dan hitungan status sebelum pagination. Pemeriksa `assert_all_invariants` mengaudit ledger/stok, subtotal, restore, meja, history, closure, dan sequence. Tes siklus hidup lintas dine-in/takeaway, stok, snapshot, dan query. Tujuh tes untuk antrean, tujuh untuk checker, tujuh untuk siklus hidup. |
+| **3.6b** | Stress test campuran deterministik memakai lima seed, tiga putaran per seed, delapan task paralel, dan 30 operasi per task per putaran, meliputi order, item, checkout lama, inventory, meja, dan status produk. Error validasi/NotFound diizinkan; error internal gagal. Pemeriksa seluruh invarian berjalan setelah setiap putaran. |
 
 Susunan file: `models/dining_table.rs`, `models/order.rs`, repository/service/command `dining_table` dan `order`, migration berurutan, serta tes terisolasi. Wrapper frontend menunggu fase frontend yang disetujui.
 
@@ -180,9 +180,9 @@ Susunan file: `models/dining_table.rs`, `models/order.rs`, repository/service/co
 
 1. **Zona waktu bisnis:** disetujui memakai zona waktu OS sebagai zona bisnis V1; tanggal kode order dihitung dari waktu lokal OS, sedangkan timestamp tetap UTC.
 2. **Item served dibatalkan:** ditolak; item served tidak dapat dibatalkan.
-3. **Penutupan order tidak dibayar:** ditangani di FASE 4. FASE 4 harus menyediakan mekanisme eksplisit menutup order served yang tidak dibayar, mencatat alasan/closure history, melepas meja, dan tidak membuat movement stok baru.
+3. **Penutupan order tidak dibayar:** ditangani di FASE 4. Order served yang belum dibayar tetap menempati meja; cancel dari served ditolak. Checkout FASE 4 mengisi `orders.closed_at` untuk melepas meja. FASE 4 juga perlu mekanisme eksplisit menutup order served yang tidak dibayar, mencatat alasan/closure history, dan tidak membuat movement stok baru.
 4. **Subtotal setelah order cancel:** disetujui tetap beku pada nilai saat pembatalan. `line_total` item tetap tersimpan; invarian subtotal terhadap item non-cancelled hanya berlaku untuk order yang belum cancelled.
 
 ## Batas langkah ini
 
-Desain FASE 3 telah disetujui. Implementasi dibagi menjadi langkah kecil 3.1a sampai 3.6; setiap langkah memiliki tes SQLite terisolasi.
+Desain FASE 3 telah disetujui dan backend siap ditinjau. Langkah penutupan ini tidak menandai FASE 3 SELESAI; pengguna yang menyatakan penutupan fase.

@@ -149,7 +149,7 @@ Catatan: saat ini `commands/products.rs` masih berisi SQL langsung. Itu boleh un
 ### Roadmap
 1. [x] FASE 1 — Backend foundation.
 2. [x] FASE 2 — Category, product, dan inventory menu/porsi restoran (SELESAI 2026-12-21).
-3. [ ] FASE 3 — SEDANG DIKERJAKAN; desain disetujui, Langkah 3.1a, 3.1b, 3.2, 3.3, 3.4, 3.5a, dan 3.5b selesai. 3.6a BELUM SELESAI karena konflik kriteria pelepasan meja pada order served. Cakupan: Order Management & Kitchen Workflow; Order terpisah dari Payment.
+3. [ ] FASE 3 — SIAP DITINJAU, BUKAN SELESAI. Langkah 3.1a–3.6b selesai dan bukti ada di tabel kriteria FASE 3 di bawah. Order served yang belum dibayar tetap menempati meja; cancel dari served ditolak; cancel sebelum served atau checkout FASE 4 yang mengisi `closed_at` melepas meja. Cakupan: Order Management & Kitchen Workflow; Order terpisah dari Payment.
 4. [ ] FASE 4 — Payment, Transaction & Receipt: pembayaran, diskon/pajak/service bila masuk V1, riwayat, struk pelanggan, tiket dapur, cetak ulang.
 5. [ ] Security Audit & Final Backend Verification.
 6. [ ] FASE 5 — Frontend; tidak dimulai sebelum audit dan verifikasi backend selesai.
@@ -157,7 +157,7 @@ Catatan: saat ini `commands/products.rs` masih berisi SQL langsung. Itu boleh un
 ---
 
 ### Status FASE 3
-- [ ] FASE 3 — BELUM SELESAI; desain disetujui, Langkah 3.1a dan 3.1b selesai. `FASE_3_DESAIN.md` menjadi rujukan implementasi.
+- [ ] FASE 3 — SIAP DITINJAU, BUKAN SELESAI. Desain final di `FASE_3_DESAIN.md`; keputusan penutupan fase milik pengguna.
 - [x] 3.1a selesai: migration 0007, model Rust, serta 8 tes schema lulus.
 - [x] 3.1b selesai: migration 0008 rebuild ledger untuk movement order; 12 tes schema/ledger lulus.
 - [x] 3.2 selesai: CRUD dasar meja, pencarian/filter/sort/pagination, proteksi meja ber-order terbuka, lima command terdaftar, dan tes race 20 putaran lulus.
@@ -165,11 +165,72 @@ Catatan: saat ini `commands/products.rs` masih berisi SQL langsung. Itu boleh un
 - [x] 3.4 selesai: `add_order_item` menyimpan snapshot produk, history item pending, ledger `order_add` dan subtotal dalam satu transaksi terkunci. Tes validasi, stok, rollback, subtotal/ledger, dan tiga race 20 putaran lulus; suite 147/147 lulus. FASE 3 tetap BELUM SELESAI.
 - [x] 3.5a selesai: transisi status order maju dengan cascade selektif, validasi served, pembatalan order, restore stok item pending, history atomik, dan penutupan meja. Migration 0009 mengizinkan hanya `order_cancel_restore` mengubah stok produk nonaktif. Dua puluh tes baru mencakup migration dan workflow; suite 167/167 lulus. FASE 3 tetap BELUM SELESAI.
 - [x] 3.5b selesai: transisi status item satu langkah, pembatalan item sesuai status, restore stok pending, pengurangan subtotal, history atomik, dan `get_order` memuat history item. Empat tes race item masing-masing lulus 20 putaran. Enam belas tes baru; suite 183/183 lulus, `cargo check` lulus. FASE 3 tetap BELUM SELESAI.
-- [ ] 3.6a BELUM SELESAI: implementasi antrean dapur, pemeriksa invariant SQL a–g, tujuh tes antrean, dan tujuh tes siklus hidup tersedia; suite 204/204 lulus dan `cargo check` lulus. Sisa: kriteria “order served melepas meja setelah cancel” bertentangan dengan larangan cancel served dan invariant f yang mewajibkan order non-cancelled memiliki `closed_at IS NULL`. Menunggu keputusan penyelarasan kriteria. 3.6b belum dikerjakan.
+- [x] 3.6a selesai dan diterima pengguna: antrean dapur, pemeriksa invariant SQL a–g, tujuh tes antrean, tujuh tes checker, tujuh tes siklus hidup. Order served belum dibayar tetap menempati meja; cancel dari served ditolak; meja dilepas oleh cancel sebelum served atau checkout FASE 4 melalui `closed_at`.
+- [x] 3.6b selesai: stress campuran deterministik lima seed × tiga putaran × delapan task × 30 operasi, dengan pemeriksaan seluruh invarian tiap putaran. Suite 205/205 lulus; `cargo check` dan `pnpm build` lulus. FASE 3 tetap SIAP DITINJAU, bukan selesai.
 - Keputusan V1: zona waktu OS mesin aplikasi adalah zona bisnis untuk tanggal kode order; timestamp tersimpan tetap UTC.
 - Keputusan V1: produk boleh dinonaktifkan saat dipakai order terbuka; restore stok melalui `order_cancel_restore` tetap berlaku.
 - Keputusan V1: pembatalan item berstatus `served` ditolak.
 - Keputusan V1: saat order dibatalkan, subtotal dibekukan pada nilai saat pembatalan dan `line_total` tetap tersimpan. Invarian subtotal terhadap jumlah line item non-cancelled hanya berlaku untuk order yang belum cancelled.
+
+### Bukti kriteria penutupan FASE 3
+
+| # | Kriteria | Status dan bukti |
+|---|---|---|
+| 1 | Meja: CRUD, label unik, penjaga order terbuka | Lulus — tes `dining_table_create_*`, `dining_table_update_*`, `dining_table_set_active_*`; test race meja 20 putaran. |
+| 2 | Order dine-in/takeaway, kode harian lokal, status/history awal | Lulus — `order_create_dine_in_sets_code_pending_zero_subtotal_and_initial_history`, `order_takeaway_normalizes_optional_customer_name`, `order_sequence_increments_resets_daily_and_keeps_numbers_over_999`. |
+| 3 | Item: snapshot, `order_add`, subtotal, catatan, qty 1..999 | Lulus — tes `order_item_add_*`, `order_item_snapshot_survives_later_product_edits`, `order_item_add_validates_quantity_and_normalizes_notes`. |
+| 4 | Workflow order: maju, cascade, served, cancel/alasan/restore | Lulus — tes `order_workflow_each_forward_transition_*`, `order_workflow_served_requires_no_pending_or_preparing_items`, `order_workflow_cancel_*`. |
+| 5 | Workflow item independen dan cancel | Lulus — tes `order_item_workflow_transition_each_step_*`, `order_item_workflow_late_item_on_served_order_*`, `order_item_workflow_cancel_*`. |
+| 6 | Antrean dapur dan daftar order konsisten | Lulus — tujuh tes `kitchen_queue_*` dan `lifecycle_order_queries_and_kitchen_queue_agree_at_each_stage`; command antrean ada di handler. |
+| 7 | Satu meja satu order terbuka dan lock serialisasi | Lulus — `one_open_dine_in_order_per_table`, `order_same_table_concurrent_create_has_one_winner_for_twenty_rounds`, serta race order/item dan stress campuran. |
+| 8 | Migration 0008/0009, restore tunggal, produk nonaktif | Lulus — tes `inventory_order_*migration*`, `inventory_order_cancel_restore_*`, `order_workflow_cancel_pending_restores_stock_for_inactive_product`, `order_item_workflow_cancel_restore_succeeds_after_product_is_inactive`. |
+| 9 | Rollback atomik jalur tulis order | Lulus — tes order create/history, item add/history/ledger, workflow history/restore, item cancel/history/restore memakai trigger abort. |
+| 10 | Stress campuran tanpa error internal; invariants bersih | Lulus — `mixed_order_inventory_stress_is_deterministic_and_preserves_invariants`; lima seed, masing-masing tiga putaran, delapan task, 30 operasi/task/putaran (3.600 operasi). Pemeriksa `assert_all_invariants` lulus sesudah setiap putaran. |
+| 11 | Tanpa perubahan frontend dan migration 0001–0009 | Lulus — status Git tidak menunjukkan perubahan pada frontend atau `src-tauri/migrations`; `pnpm build` berhasil. |
+
+### Command terdaftar di `tauri::generate_handler!`
+
+| Command | Input selain state | Ringkasan validasi/aturan |
+|---|---|---|
+| `list_products` | `search?` | Kompatibilitas lama; pencarian dibatasi 200 hasil. |
+| `query_products` | `search?`, `category_id?`, `status?`, `page?`, `limit?`, `sort?`, `ascending?`, `low_stock?` | Pagination 1..200; sort allowlist; low-stock tanpa status hanya produk aktif. |
+| `get_product_stock` | `id` | Produk harus ada dan aktif. |
+| `low_stock_products` | `limit?`, `offset?` | Limit dijepit 1..200, offset minimal 0; threshold inklusif. |
+| `stock_in` | `id`, `quantity`, `reason` | Qty positif; alasan trim, wajib, maks 200; transaksi ber-lock dan ledger. |
+| `stock_out` | `id`, `quantity`, `reason` | Qty positif dan stok tidak negatif; transaksi ber-lock dan ledger. |
+| `create_product` | `input` | Nama wajib; harga/modal/stok/threshold dalam rentang; kategori aktif jika dipilih; stok awal masuk ledger. |
+| `get_product` | `id` | Produk harus ada; saat ini mapping NotFound berada di command. |
+| `update_product` | `id`, `input` | Nama wajib; harga/modal/threshold tidak negatif; kategori aktif; SKU/barcode dinormalisasi. |
+| `adjust_stock` | `id`, `delta`, `reason` | Delta bukan nol; alasan wajib maks 200; ledger mencegah stok negatif. |
+| `stock_opname` | `product_id`, `physical_stock`, `reason` | Fisik tidak negatif; alasan wajib maks 200; delta dan ledger atomik. |
+| `inventory_history` | `product_id`, `limit?`, `offset?` | Limit/offset dibatasi; hanya movement produk yang diminta. |
+| `delete_product` | `id` | Soft delete; produk bersejarah dipertahankan. |
+| `create_category` | `input` | Nama trim, wajib, unik. |
+| `list_categories` | `include_inactive?` | Default hanya kategori aktif. |
+| `query_categories` | `search?`, `status?`, `page?`, `limit?`, `sort?`, `ascending?` | Pagination dan sort allowlist; pencarian/filter status. |
+| `get_category` | `id` | Kategori harus ada. |
+| `update_category` | `id`, `input` | Nama trim, wajib, unik. |
+| `delete_category` | `id` | Ditolak bila masih direferensikan produk aktif maupun nonaktif. |
+| `create_dining_table` | `input` | Label trim, wajib, maks 80, unik case-insensitive. |
+| `get_dining_table` | `id` | Meja harus ada; hasil menyertakan `has_open_order`. |
+| `list_dining_tables` | `search?`, `status?`, `page?`, `limit?`, `sort?`, `ascending?` | Pagination/filter/sort allowlist. |
+| `update_dining_table` | `id`, `input` | Label trim, wajib, unik; order terbuka tidak mengubah relasi meja. |
+| `set_dining_table_active` | `id`, `is_active` | Meja dengan order terbuka tidak dapat dinonaktifkan. |
+| `create_order` | `order_type`, `dining_table_id?`, `customer_name?` | Dine-in wajib meja aktif yang kosong; takeaway tanpa meja; kode tanggal lokal, history awal atomik. |
+| `get_order` | `id` | Order harus ada; detail memuat item dan kedua history. |
+| `list_orders` | `status?`, `order_type?`, `dining_table_id?`, `from_date?`, `to_date?`, `search?`, `page?`, `limit?`, `sort?`, `ascending?` | Tanggal kalender valid; rentang benar; pagination dan sort allowlist. |
+| `list_open_orders` | — | Hanya order non-cancelled dengan `closed_at IS NULL`, FIFO order. |
+| `add_order_item` | `order_id`, `product_id`, `qty`, `notes?` | Order terbuka; produk aktif/stok cukup; qty 1..999; snapshot, ledger, subtotal atomik. |
+| `transition_order_status` | `order_id`, `to_status` | Satu langkah maju; served ditolak jika item pending/preparing; history/cascade atomik. |
+| `cancel_order` | `order_id`, `reason?` | Served/closed ditolak; alasan wajib dari preparing/ready; restore selektif item pending. |
+| `transition_order_item_status` | `order_item_id`, `to_status` | Satu langkah maju setelah order meninggalkan pending; item aktif/order terbuka; order header tidak berubah. |
+| `cancel_order_item` | `order_item_id`, `reason?` | Pending restore; preparing/ready wajib alasan; served/cancelled ditolak; subtotal/history atomik. |
+| `list_kitchen_queue` | `statuses?`, `order_type?`, `dining_table_id?`, `page?`, `limit?`, `sort?`, `ascending?` | Default pending/preparing/ready; served harus diminta; hanya order sudah dikirim dan terbuka; hitungan sebelum pagination. |
+| `create_transaction` | `input` | Keranjang tak kosong; qty positif; produk aktif/stok cukup; discount/paid/payment divalidasi; stok lewat `sale`. |
+| `get_transaction` | `id` | Transaksi harus ada. |
+| `list_transactions` | `page?`, `page_size?`, `from_date?`, `to_date?` | Tanggal valid/rentang benar; pagination terbatas. |
+
+Total 37 command terdaftar. Command DB async mengembalikan `AppResult<T>`.
 
 ## 5. Rules (WAJIB DIIKUTI)
 
@@ -292,10 +353,28 @@ Spesifikasi:
 
 ## Catatan untuk Security Audit
 
-- Tinjau 7 warning `cargo clippy`: `too_many_arguments` pada `commands/products.rs`, `repositories/product.rs`, `repositories/transaction.rs`, `services/product.rs`; `collapsible_if` pada `error.rs` dan `services/transaction.rs`; `manual_range_contains` pada `services/product.rs`.
-- Tinjau pemindahan pemetaan `NotFound` untuk `get_product` dari command ke service agar aturan error tidak tinggal di lapisan command.
-- Tinjau aturan hapus kategori: kategori tetap ditolak untuk dihapus jika direferensikan produk nonaktif.
-- Tinjau warning line ending LF/CRLF; usulkan `.gitattributes` agar perilaku konsisten.
+- `cargo clippy` saat penutupan: **16 warning, 0 error**. Tujuh warning yang sudah tercatat lama: `too_many_arguments` di commands/products, repositories/product, repositories/transaction, services/product; `collapsible_if` di error dan services/transaction; `manual_range_contains` di services/product. Sembilan tambahan yang sudah ada pada kode fase 3: lima di list order (`commands/orders`, `repositories/order::page`, `services/order::list`) dan `repositories/order::get_in_transaction` (`explicit_auto_deref`); empat dari queue baru (`too_many_arguments` pada command/repository/service kitchen dan `manual_contains` pada service). Tidak ada warning baru dari stress test. Jangan rapikan warning sebelum audit.
+- Pemetaan NotFound `get_product` masih dilakukan di lapisan command; unit test service/repository belum menguji kontrak error command Tauri tersebut.
+- Git melaporkan LF akan dikonversi ke CRLF untuk sejumlah file Rust. Tinjau dan usulkan `.gitattributes` pada perubahan terpisah; `.gitignore` tidak diubah.
+- Tanggal kode order menggunakan zona waktu OS melalui SQLite `localtime`; perbedaan setting jam/zona antar mesin dan laporan lintas tengah malam perlu dipertimbangkan.
+- `transaction_sequence_lock` adalah lock global SQLite. Ia menjaga urutan dan konsistensi, tetapi membatasi throughput jika kelak ada banyak terminal/penulis.
+- Tidak ada autentikasi/peran; command Tauri saat ini menganggap pengguna desktop lokal tepercaya. Tentukan kontrol akses sebelum fitur multi-user/remote.
+- Antrean dapur tidak push realtime. UI fase berikutnya harus polling/invalidate query untuk melihat item baru dan perubahan status.
+- Penghapusan kategori ditolak selama masih direferensikan produk nonaktif; tinjau apakah aturan retensi ini sesuai kebutuhan operasional.
+- Stress test menganggap Validation/NotFound sebagai kegagalan bisnis yang wajar dan semua error lain fatal; evaluasi lagi bila varian AppError bertambah.
+- Backup database lokal dan perlindungan file `pos.db` pada profil Windows perlu masuk prosedur operasional sebelum rilis.
+- `pnpm.cmd build` lulus, tetapi Vite memberi warning bahwa `__dirname` pada `vite.config.ts` tidak didukung oleh native config loader yang kelak menjadi default; tinjau saat pembaruan Vite.
+
+## Catatan untuk FASE 4
+
+- Checkout lama FASE 1 mengurangi stok lewat movement `sale`. Stok order sudah berkurang saat item masuk lewat `order_add`; pembayaran order tidak boleh menjalankan checkout lama dengan pengurangan stok kedua.
+- Pembayaran harus merujuk order, menyimpan relasi order/transaksi, dan mengisi `orders.closed_at` agar meja bebas. Tentukan apakah `transactions` lama ditambah `order_id` lewat migrasi baru atau dibuat relasi lain; jangan menyamakan transaksi lama yang tidak berasal dari order.
+- Order `served` yang belum dibayar tetap menempati meja dan `cancel_order` menolak status served. FASE 4 perlu mekanisme eksplisit untuk tutup/void order served yang tidak dibayar, alasan dan history penutupan, tanpa movement stok baru.
+- Cancel setelah served adalah void/refund FASE 4; perlukan audit pembayaran, pembalikan kas, serta aturan stok yang tidak mengembalikan menu yang sudah disajikan secara otomatis.
+- Putuskan diskon, pajak, dan service charge serta urutan kalkulasi dan pembulatan dalam integer rupiah sebelum implementasi.
+- Rancang struk pelanggan, tiket dapur, cetak ulang, identitas printer/kertas, dan snapshot yang dipakai untuk cetak historis.
+- Invoice sequence lama memakai tabel sequence transaksi dan `transaction_sequence_lock`. Tentukan apakah nomor invoice order memakai sequence lama atau sequence baru, lalu pertahankan lock sebagai langkah pertama transaksi tulis.
+- Laporan harian harus memakai zona bisnis lokal OS yang sama dengan kode order, sementara timestamp tetap UTC; definisikan batas hari dan perilaku saat zona OS berubah.
 
 ## 9. Changelog
 
@@ -321,4 +400,5 @@ Spesifikasi:
 - 2026-12-21: Migration 0009 mengganti hanya trigger `inventory_movements_apply_insert`; syarat aktif dilonggarkan hanya untuk `order_cancel_restore`. Enam tes migration membuktikan upgrade/data ledger, trigger/index, tipe movement produk nonaktif, dan FK.
 - 2026-12-21: Langkah 3.5a selesai. Ditambahkan `transition_order_status` dan `cancel_order`, history status order/item di `get_order`, cascade satu langkah, guard menuju served, pembatalan dengan alasan sesuai status, restore item pending, serta transaksi terkunci. Empat belas tes workflow termasuk tiga race 20 putaran lulus; total suite 167/167. FASE 3 tetap BELUM SELESAI.
 - 2026-12-22: Langkah 3.5b selesai. `transition_order_item_status` dan `cancel_order_item` memakai alur command → service → repository, transaksi terkunci, history item, subtotal, dan ledger restore atomik. Enam belas tes workflow mencakup validasi, rollback, invarian, item pada order served, serta empat race masing-masing 20 putaran; suite 183/183 dan `cargo check` lulus. FASE 3 tetap BELUM SELESAI.
-- 2026-12-22: Implementasi 3.6a dikerjakan tanpa migrasi. `list_kitchen_queue` didaftarkan; pemeriksa SQL invariant a–g ditambah beserta tes deteksi pelanggaran; tujuh tes antrean dan tujuh tes siklus hidup ditambah. Suite 204/204 dan `cargo check` lulus. 3.6a tetap BELUM SELESAI karena kriteria meja served/cancel bertentangan dengan aturan cancel served dan invariant f; 3.6b tidak dimulai.
+- 2026-12-22: Langkah 3.6a diterima pengguna. Order served yang belum dibayar tetap memegang meja; cancel dari served ditolak; cancel sebelum served atau checkout FASE 4 melalui `closed_at` melepas meja.
+- 2026-12-22: Langkah 3.6b dan penutupan backend FASE 3 siap ditinjau. Tes campuran deterministik menjalankan lima seed × tiga putaran × delapan task × 30 operasi (3.600 operasi), dengan checker invariant setelah setiap putaran; tidak ada error internal/locked. Suite akhir 205/205 lulus tiga kali berturut-turut; daftar 205 tes, `cargo check`, `git diff --check`, dan `pnpm.cmd build` lulus. `cargo clippy` selesai dengan 16 warning dan 0 error; rincian lama/fase 3 dicatat di Catatan Security Audit. Total command handler 37 dan tabel input/validasi didokumentasikan. FASE 3 berstatus SIAP DITINJAU, bukan SELESAI.
