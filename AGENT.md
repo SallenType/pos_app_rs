@@ -150,7 +150,7 @@ Catatan: saat ini `commands/products.rs` masih berisi SQL langsung. Itu boleh un
 1. [x] FASE 1 — Backend foundation.
 2. [x] FASE 2 — Category, product, dan inventory menu/porsi restoran (SELESAI 2026-12-21).
 3. [x] FASE 3 — SELESAI (2026-12-22), dinyatakan selesai oleh pengguna setelah peninjauan. Langkah 3.1a–3.6b selesai dan bukti ada di tabel kriteria FASE 3 di bawah. Order served yang belum dibayar tetap menempati meja; cancel dari served ditolak; cancel sebelum served atau checkout FASE 4 yang mengisi `closed_at` melepas meja. Cakupan: Order Management & Kitchen Workflow; Order terpisah dari Payment.
-4. [ ] FASE 4 — BELUM DIMULAI, menunggu keputusan desain. Cakupan: Payment, Transaction & Receipt; pembayaran, diskon/pajak/service bila masuk V1, riwayat, struk pelanggan, tiket dapur, cetak ulang.
+4. [ ] FASE 4 — SEDANG DIDESAIN (Langkah 4.0). Rancangan ada di `FASE_4_DESAIN.md`; menunggu peninjauan pengguna sebelum implementasi.
 5. [ ] Security Audit & Final Backend Verification.
 6. [ ] FASE 5 — Frontend; tidak dimulai sebelum audit dan verifikasi backend selesai.
 
@@ -158,7 +158,7 @@ Catatan: saat ini `commands/products.rs` masih berisi SQL langsung. Itu boleh un
 
 ### Status FASE 3
 - [x] FASE 3 — SELESAI (2026-12-22), setelah pengguna meninjau laporan penutupan dan menyatakan fase selesai. Desain final ada di `FASE_3_DESAIN.md`.
-- FASE 4 — BELUM DIMULAI, menunggu keputusan desain.
+- FASE 4 — SEDANG DIDESAIN (Langkah 4.0); implementasi belum dimulai, menunggu tinjauan desain.
 - [x] 3.1a selesai: migration 0007, model Rust, serta 8 tes schema lulus.
 - [x] 3.1b selesai: migration 0008 rebuild ledger untuk movement order; 12 tes schema/ledger lulus.
 - [x] 3.2 selesai: CRUD dasar meja, pencarian/filter/sort/pagination, proteksi meja ber-order terbuka, lima command terdaftar, dan tes race 20 putaran lulus.
