@@ -149,15 +149,16 @@ Catatan: saat ini `commands/products.rs` masih berisi SQL langsung. Itu boleh un
 ### Roadmap
 1. [x] FASE 1 — Backend foundation.
 2. [x] FASE 2 — Category, product, dan inventory menu/porsi restoran (SELESAI 2026-12-21).
-3. [ ] FASE 3 — SIAP DITINJAU, BUKAN SELESAI. Langkah 3.1a–3.6b selesai dan bukti ada di tabel kriteria FASE 3 di bawah. Order served yang belum dibayar tetap menempati meja; cancel dari served ditolak; cancel sebelum served atau checkout FASE 4 yang mengisi `closed_at` melepas meja. Cakupan: Order Management & Kitchen Workflow; Order terpisah dari Payment.
-4. [ ] FASE 4 — Payment, Transaction & Receipt: pembayaran, diskon/pajak/service bila masuk V1, riwayat, struk pelanggan, tiket dapur, cetak ulang.
+3. [x] FASE 3 — SELESAI (2026-12-22), dinyatakan selesai oleh pengguna setelah peninjauan. Langkah 3.1a–3.6b selesai dan bukti ada di tabel kriteria FASE 3 di bawah. Order served yang belum dibayar tetap menempati meja; cancel dari served ditolak; cancel sebelum served atau checkout FASE 4 yang mengisi `closed_at` melepas meja. Cakupan: Order Management & Kitchen Workflow; Order terpisah dari Payment.
+4. [ ] FASE 4 — BELUM DIMULAI, menunggu keputusan desain. Cakupan: Payment, Transaction & Receipt; pembayaran, diskon/pajak/service bila masuk V1, riwayat, struk pelanggan, tiket dapur, cetak ulang.
 5. [ ] Security Audit & Final Backend Verification.
 6. [ ] FASE 5 — Frontend; tidak dimulai sebelum audit dan verifikasi backend selesai.
 
 ---
 
 ### Status FASE 3
-- [ ] FASE 3 — SIAP DITINJAU, BUKAN SELESAI. Desain final di `FASE_3_DESAIN.md`; keputusan penutupan fase milik pengguna.
+- [x] FASE 3 — SELESAI (2026-12-22), setelah pengguna meninjau laporan penutupan dan menyatakan fase selesai. Desain final ada di `FASE_3_DESAIN.md`.
+- FASE 4 — BELUM DIMULAI, menunggu keputusan desain.
 - [x] 3.1a selesai: migration 0007, model Rust, serta 8 tes schema lulus.
 - [x] 3.1b selesai: migration 0008 rebuild ledger untuk movement order; 12 tes schema/ledger lulus.
 - [x] 3.2 selesai: CRUD dasar meja, pencarian/filter/sort/pagination, proteksi meja ber-order terbuka, lima command terdaftar, dan tes race 20 putaran lulus.
@@ -166,7 +167,7 @@ Catatan: saat ini `commands/products.rs` masih berisi SQL langsung. Itu boleh un
 - [x] 3.5a selesai: transisi status order maju dengan cascade selektif, validasi served, pembatalan order, restore stok item pending, history atomik, dan penutupan meja. Migration 0009 mengizinkan hanya `order_cancel_restore` mengubah stok produk nonaktif. Dua puluh tes baru mencakup migration dan workflow; suite 167/167 lulus. FASE 3 tetap BELUM SELESAI.
 - [x] 3.5b selesai: transisi status item satu langkah, pembatalan item sesuai status, restore stok pending, pengurangan subtotal, history atomik, dan `get_order` memuat history item. Empat tes race item masing-masing lulus 20 putaran. Enam belas tes baru; suite 183/183 lulus, `cargo check` lulus. FASE 3 tetap BELUM SELESAI.
 - [x] 3.6a selesai dan diterima pengguna: antrean dapur, pemeriksa invariant SQL a–g, tujuh tes antrean, tujuh tes checker, tujuh tes siklus hidup. Order served belum dibayar tetap menempati meja; cancel dari served ditolak; meja dilepas oleh cancel sebelum served atau checkout FASE 4 melalui `closed_at`.
-- [x] 3.6b selesai: stress campuran deterministik lima seed × tiga putaran × delapan task × 30 operasi, dengan pemeriksaan seluruh invarian tiap putaran. Suite 205/205 lulus; `cargo check` dan `pnpm build` lulus. FASE 3 tetap SIAP DITINJAU, bukan selesai.
+- [x] 3.6b selesai: stress campuran deterministik lima seed × tiga putaran × delapan task × 30 operasi, dengan pemeriksaan seluruh invarian tiap putaran. Suite 205/205 lulus; `cargo check` dan `pnpm build` lulus.
 - Keputusan V1: zona waktu OS mesin aplikasi adalah zona bisnis untuk tanggal kode order; timestamp tersimpan tetap UTC.
 - Keputusan V1: produk boleh dinonaktifkan saat dipakai order terbuka; restore stok melalui `order_cancel_restore` tetap berlaku.
 - Keputusan V1: pembatalan item berstatus `served` ditolak.
@@ -402,3 +403,4 @@ Spesifikasi:
 - 2026-12-22: Langkah 3.5b selesai. `transition_order_item_status` dan `cancel_order_item` memakai alur command → service → repository, transaksi terkunci, history item, subtotal, dan ledger restore atomik. Enam belas tes workflow mencakup validasi, rollback, invarian, item pada order served, serta empat race masing-masing 20 putaran; suite 183/183 dan `cargo check` lulus. FASE 3 tetap BELUM SELESAI.
 - 2026-12-22: Langkah 3.6a diterima pengguna. Order served yang belum dibayar tetap memegang meja; cancel dari served ditolak; cancel sebelum served atau checkout FASE 4 melalui `closed_at` melepas meja.
 - 2026-12-22: Langkah 3.6b dan penutupan backend FASE 3 siap ditinjau. Tes campuran deterministik menjalankan lima seed × tiga putaran × delapan task × 30 operasi (3.600 operasi), dengan checker invariant setelah setiap putaran; tidak ada error internal/locked. Suite akhir 205/205 lulus tiga kali berturut-turut; daftar 205 tes, `cargo check`, `git diff --check`, dan `pnpm.cmd build` lulus. `cargo clippy` selesai dengan 16 warning dan 0 error; rincian lama/fase 3 dicatat di Catatan Security Audit. Total command handler 37 dan tabel input/validasi didokumentasikan. FASE 3 berstatus SIAP DITINJAU, bukan SELESAI.
+- 2026-12-22: Pengguna meninjau hasil penutupan dan menyatakan FASE 3 SELESAI. FASE 4 berstatus BELUM DIMULAI, menunggu keputusan desain.
