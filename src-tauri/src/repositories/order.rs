@@ -439,6 +439,120 @@ pub async fn cancel_order(
     Ok(())
 }
 
+pub async fn transition_item_status(
+    tx: &mut Transaction<'_, Sqlite>,
+    order_id: &str,
+    order_item_id: &str,
+    from_status: &str,
+    to_status: &str,
+    timestamp_utc: &str,
+) -> AppResult<()> {
+    let changed = sqlx::query("UPDATE order_items SET status=? WHERE id=? AND order_id=? AND status=?")
+        .bind(to_status)
+        .bind(order_item_id)
+        .bind(order_id)
+        .bind(from_status)
+        .execute(&mut **tx)
+        .await?;
+    if changed.rows_affected() != 1 {
+        return Err(AppError::Validation("Status item berubah; silakan muat ulang".into()));
+    }
+    sqlx::query(
+        "INSERT INTO order_item_status_history(id,order_item_id,from_status,to_status,changed_at) VALUES(?,?,?,?,?)",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(order_item_id)
+    .bind(from_status)
+    .bind(to_status)
+    .bind(timestamp_utc)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query("UPDATE orders SET updated_at=? WHERE id=?")
+        .bind(timestamp_utc)
+        .bind(order_id)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+pub async fn cancel_item(
+    tx: &mut Transaction<'_, Sqlite>,
+    order_id: &str,
+    order_item_id: &str,
+    from_status: &str,
+    reason: Option<&str>,
+    timestamp_utc: &str,
+) -> AppResult<()> {
+    let row: Option<(String, i64, i64, i64, String)> = sqlx::query_as(
+        "SELECT i.product_id,i.qty,i.line_total,o.subtotal,o.order_code \
+         FROM order_items i JOIN orders o ON o.id=i.order_id \
+         WHERE i.id=? AND i.order_id=? AND i.status=?",
+    )
+    .bind(order_item_id)
+    .bind(order_id)
+    .bind(from_status)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let (product_id, qty, line_total, subtotal_before, order_code) = row
+        .ok_or_else(|| AppError::Validation("Item berubah; silakan muat ulang".into()))?;
+    let subtotal = subtotal_before
+        .checked_sub(line_total)
+        .filter(|value| *value >= 0)
+        .ok_or_else(|| AppError::Validation("Subtotal pesanan tidak valid".into()))?;
+    if from_status == "pending" {
+        let stock: i64 = sqlx::query_scalar("SELECT stock FROM products WHERE id=?")
+            .bind(&product_id)
+            .fetch_one(&mut **tx)
+            .await?;
+        let restored = stock
+            .checked_add(qty)
+            .filter(|value| *value <= 9_000_000_000_000_000)
+            .ok_or_else(|| AppError::Validation("Stok hasil pembatalan melebihi batas".into()))?;
+        sqlx::query(
+            "INSERT INTO inventory_movements(id,product_id,order_id,order_item_id,quantity_delta,reason,movement_type,stock_before,stock_after,created_at) \
+             VALUES(?,?,?,?,?,?,'order_cancel_restore',?,?,?)",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(&product_id)
+        .bind(order_id)
+        .bind(order_item_id)
+        .bind(qty)
+        .bind(format!("Pemulihan pembatalan item {order_code}"))
+        .bind(stock)
+        .bind(restored)
+        .bind(timestamp_utc)
+        .execute(&mut **tx)
+        .await?;
+    }
+    let changed = sqlx::query("UPDATE order_items SET status='cancelled' WHERE id=? AND order_id=? AND status=?")
+        .bind(order_item_id)
+        .bind(order_id)
+        .bind(from_status)
+        .execute(&mut **tx)
+        .await?;
+    if changed.rows_affected() != 1 {
+        return Err(AppError::Validation("Status item berubah; silakan muat ulang".into()));
+    }
+    sqlx::query(
+        "INSERT INTO order_item_status_history(id,order_item_id,from_status,to_status,reason,changed_at) \
+         VALUES(?,?,?,'cancelled',?,?)",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(order_item_id)
+    .bind(from_status)
+    .bind(reason)
+    .bind(timestamp_utc)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query("UPDATE orders SET subtotal=?,updated_at=? WHERE id=?")
+        .bind(subtotal)
+        .bind(timestamp_utc)
+        .bind(order_id)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
 async fn order_code(tx: &mut Transaction<'_, Sqlite>, order_id: &str) -> AppResult<String> {
     Ok(sqlx::query_scalar("SELECT order_code FROM orders WHERE id=?")
         .bind(order_id)

@@ -111,3 +111,27 @@ pub async fn cancel_order(
         .await?;
     order::cancel(&state.db, &order_id, reason, &timestamp_utc).await
 }
+
+#[tauri::command]
+pub async fn transition_order_item_status(
+    state: State<'_, AppState>,
+    order_item_id: String,
+    to_status: String,
+) -> AppResult<OrderDetail> {
+    let timestamp_utc: String = sqlx::query_scalar("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')")
+        .fetch_one(&state.db)
+        .await?;
+    order::transition_item_status(&state.db, &order_item_id, &to_status, &timestamp_utc).await
+}
+
+#[tauri::command]
+pub async fn cancel_order_item(
+    state: State<'_, AppState>,
+    order_item_id: String,
+    reason: Option<String>,
+) -> AppResult<OrderDetail> {
+    let timestamp_utc: String = sqlx::query_scalar("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')")
+        .fetch_one(&state.db)
+        .await?;
+    order::cancel_item(&state.db, &order_item_id, reason, &timestamp_utc).await
+}
