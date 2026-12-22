@@ -5,7 +5,7 @@ use crate::{
         store_settings::{StoreSettings, UpdateStoreSettings},
     },
     repositories::{discount as discount_repo, store_settings as settings_repo},
-    services::transaction::validate_date,
+    services::date::validate_date,
     state::AppState,
 };
 use sqlx::SqlitePool;

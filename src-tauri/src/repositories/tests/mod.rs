@@ -36,3 +36,5 @@ mod stress;
 mod payment_schema;
 #[cfg(test)]
 mod settings;
+#[cfg(test)]
+mod payment_calc_preview;

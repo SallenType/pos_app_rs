@@ -64,6 +64,8 @@ pub fn run() {
             commands::settings::create_discount,
             commands::settings::update_discount,
             commands::settings::set_discount_active,
+            commands::payments::preview_order_payment,
+            commands::payments::list_selectable_discounts,
             commands::transactions::create_transaction,
             commands::transactions::get_transaction,
             commands::transactions::list_transactions,

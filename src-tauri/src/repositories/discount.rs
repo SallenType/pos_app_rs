@@ -34,6 +34,29 @@ pub async fn list(pool: &SqlitePool, include_inactive: bool) -> AppResult<Vec<Di
     rows.iter().map(row_to_discount).collect()
 }
 
+pub async fn list_selectable(pool: &SqlitePool, business_date: &str) -> AppResult<Vec<Discount>> {
+    let rows = sqlx::query(
+        "SELECT * FROM discounts \
+         WHERE is_active = 1 \
+           AND (valid_from IS NULL OR valid_from <= ?) \
+           AND (valid_until IS NULL OR valid_until >= ?) \
+         ORDER BY name ASC, id ASC",
+    )
+    .bind(business_date)
+    .bind(business_date)
+    .fetch_all(pool)
+    .await?;
+    rows.iter().map(row_to_discount).collect()
+}
+
+pub async fn get_by_id(pool: &SqlitePool, id: &str) -> AppResult<Option<Discount>> {
+    let row = sqlx::query("SELECT * FROM discounts WHERE id = ?")
+        .bind(id)
+        .fetch_optional(pool)
+        .await?;
+    row.as_ref().map(row_to_discount).transpose()
+}
+
 pub async fn insert(
     tx: &mut Transaction<'_, Sqlite>,
     id: &str,

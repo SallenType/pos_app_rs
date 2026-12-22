@@ -1,6 +1,9 @@
 pub mod category;
+pub(crate) mod date;
 pub mod dining_table;
 pub mod order;
+pub mod payment;
+pub mod payment_calc;
 pub mod product;
 pub mod settings;
 pub mod transaction;

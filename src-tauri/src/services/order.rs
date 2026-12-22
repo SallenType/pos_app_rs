@@ -30,7 +30,7 @@ fn valid_business_date(value: &str) -> AppResult<()> {
         return Err(AppError::Validation("Tanggal bisnis tidak valid".into()));
     }
     let date = format!("{}-{}-{}", &value[0..4], &value[4..6], &value[6..8]);
-    super::transaction::validate_date(Some(&date))
+    super::date::validate_date(Some(&date))
 }
 
 pub async fn create(
@@ -122,8 +122,8 @@ pub async fn list(
     ascending: bool,
 ) -> AppResult<OrderPage> {
     let (page, limit, offset) = pagination(page, limit)?;
-    super::transaction::validate_date(from_date.as_deref())?;
-    super::transaction::validate_date(to_date.as_deref())?;
+    super::date::validate_date(from_date.as_deref())?;
+    super::date::validate_date(to_date.as_deref())?;
     if let (Some(from), Some(to)) = (&from_date, &to_date) {
         if from >= to {
             return Err(AppError::Validation(
