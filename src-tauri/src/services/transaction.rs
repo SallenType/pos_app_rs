@@ -2,7 +2,8 @@ use crate::repositories::{inventory, transaction as repo};
 use crate::{
     error::{AppError, AppResult},
     models::transaction::{
-        NewTransaction, SaleProduct, Transaction, TransactionItem, TransactionSummary,
+        NewTransaction, SaleProduct, Transaction, TransactionItem, TransactionSource,
+        TransactionSummary,
     },
 };
 use sqlx::{Row, SqlitePool};
@@ -114,21 +115,35 @@ pub async fn create(pool: &SqlitePool, input: NewTransaction) -> AppResult<Trans
             price: p.price,
             qty,
             line_total: line,
+            order_item_id: None,
         };
         repo::insert_item(&mut tx, &item, &id).await?;
-        inventory::record_as(&mut tx, &p.id, -qty, "Penjualan", "sale").await?;
+        inventory::record_sale(&mut tx, &p.id, -qty, "Penjualan", &id).await?;
         items.push(item);
     }
     tx.commit().await?;
     Ok(Transaction {
         id,
         invoice_no: invoice,
+        source: TransactionSource::Standalone,
+        order_id: None,
+        discount_id: None,
+        discount_name_snapshot: None,
+        discount_type_snapshot: None,
+        discount_value_snapshot: None,
         subtotal,
         discount: input.discount,
+        service_rate_bps: 0,
+        service_charge: 0,
+        tax_rate_bps: 0,
+        tax_amount: 0,
         total,
         paid: input.paid,
         change_amount: input.paid - total,
         payment_method: method,
+        actor_label: None,
+        receipt_snapshot_json: None,
+        receipt_text: None,
         created_at,
         items,
     })
@@ -137,16 +152,29 @@ pub async fn create(pool: &SqlitePool, input: NewTransaction) -> AppResult<Trans
 pub async fn get(pool: &SqlitePool, id: &str) -> AppResult<Transaction> {
     let row = sqlx::query("SELECT id, invoice_no, subtotal, discount, total, paid, change_amount, payment_method, created_at FROM transactions WHERE id = ? OR invoice_no = ?").bind(id).bind(id).fetch_optional(pool).await?.ok_or_else(|| AppError::NotFound("Transaksi tidak ditemukan".into()))?;
     let txid: String = row.try_get("id")?;
-    let items = sqlx::query_as::<_, TransactionItem>("SELECT id, product_id, product_name, price, qty, line_total FROM transaction_items WHERE transaction_id = ? ORDER BY rowid").bind(&txid).fetch_all(pool).await?;
+    let items = sqlx::query_as::<_, TransactionItem>("SELECT id, product_id, product_name, price, qty, line_total, NULL AS order_item_id FROM transaction_items WHERE transaction_id = ? ORDER BY rowid").bind(&txid).fetch_all(pool).await?;
     Ok(Transaction {
         id: txid,
         invoice_no: row.try_get("invoice_no")?,
+        source: TransactionSource::Standalone,
+        order_id: None,
+        discount_id: None,
+        discount_name_snapshot: None,
+        discount_type_snapshot: None,
+        discount_value_snapshot: None,
         subtotal: row.try_get("subtotal")?,
         discount: row.try_get("discount")?,
+        service_rate_bps: 0,
+        service_charge: 0,
+        tax_rate_bps: 0,
+        tax_amount: 0,
         total: row.try_get("total")?,
         paid: row.try_get("paid")?,
         change_amount: row.try_get("change_amount")?,
         payment_method: row.try_get("payment_method")?,
+        actor_label: None,
+        receipt_snapshot_json: None,
+        receipt_text: None,
         created_at: row.try_get("created_at")?,
         items,
     })
@@ -183,8 +211,12 @@ pub async fn list(
         result.push(TransactionSummary {
             id,
             invoice_no: row.try_get("invoice_no")?,
+            source: TransactionSource::Standalone,
+            order_id: None,
             subtotal: row.try_get("subtotal")?,
             discount: row.try_get("discount")?,
+            service_charge: 0,
+            tax_amount: 0,
             total: row.try_get("total")?,
             paid: row.try_get("paid")?,
             change_amount: row.try_get("change_amount")?,

@@ -34,6 +34,41 @@ pub async fn record_with_physical(
         })?;
     Ok(sqlx::query_as("INSERT INTO inventory_movements(id,product_id,quantity_delta,reason,movement_type,stock_before,stock_after,physical_stock) VALUES(?,?,?,?,?,?,?,?) RETURNING *").bind(Uuid::new_v4().to_string()).bind(product_id).bind(delta).bind(reason.trim()).bind(movement_type).bind(before).bind(after).bind(physical_stock).fetch_one(&mut **tx).await?)
 }
+pub async fn record_sale(
+    tx: &mut Transaction<'_, Sqlite>,
+    product_id: &str,
+    delta: i64,
+    reason: &str,
+    transaction_id: &str,
+) -> AppResult<StockMovement> {
+    let before: i64 = sqlx::query_scalar("SELECT stock FROM products WHERE id=? AND is_active=1")
+        .bind(product_id)
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or_else(|| {
+            crate::error::AppError::NotFound("Produk tidak ditemukan atau tidak aktif".into())
+        })?;
+    let after = before
+        .checked_add(delta)
+        .filter(|v| *v >= 0 && *v <= 9_000_000_000_000_000)
+        .ok_or_else(|| {
+            crate::error::AppError::Validation("Perubahan stok berada di luar batas".into())
+        })?;
+    Ok(sqlx::query_as(
+        "INSERT INTO inventory_movements(id,product_id,quantity_delta,reason,movement_type,stock_before,stock_after,physical_stock,transaction_id) VALUES(?,?,?,?,?,?,?,NULL,?) RETURNING *",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(product_id)
+    .bind(delta)
+    .bind(reason.trim())
+    .bind("sale")
+    .bind(before)
+    .bind(after)
+    .bind(transaction_id)
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
 pub async fn history(
     db: &sqlx::SqlitePool,
     product_id: &str,

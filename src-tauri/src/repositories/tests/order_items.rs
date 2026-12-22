@@ -41,7 +41,7 @@ async fn concurrent_pool() -> (SqlitePool, PathBuf) {
     let options = SqliteConnectOptions::new().filename(&path).create_if_missing(true)
         .foreign_keys(true).busy_timeout(Duration::from_secs(10));
     let pool = SqlitePoolOptions::new().max_connections(12).connect_with(options).await.unwrap();
-    migrate_to(&pool, 8).await;
+    migrate_to(&pool, 10).await;
     (pool, path)
 }
 

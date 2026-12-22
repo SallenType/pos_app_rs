@@ -269,7 +269,7 @@ pub(super) async fn concurrent_pool() -> (sqlx::SqlitePool, std::path::PathBuf) 
         .connect_with(options)
         .await
         .unwrap();
-    super::common::migrate_to(&pool, 6).await;
+    super::common::migrate_to(&pool, 10).await;
     (pool, path)
 }
 

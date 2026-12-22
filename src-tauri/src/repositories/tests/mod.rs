@@ -32,3 +32,5 @@ mod kitchen_queue;
 mod order_lifecycle;
 #[cfg(test)]
 mod stress;
+#[cfg(test)]
+mod payment_schema;
