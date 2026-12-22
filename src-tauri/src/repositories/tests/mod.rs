@@ -34,3 +34,5 @@ mod order_lifecycle;
 mod stress;
 #[cfg(test)]
 mod payment_schema;
+#[cfg(test)]
+mod settings;

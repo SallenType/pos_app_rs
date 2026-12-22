@@ -227,11 +227,17 @@ Catatan: saat ini `commands/products.rs` masih berisi SQL langsung. Itu boleh un
 | `transition_order_item_status` | `order_item_id`, `to_status` | Satu langkah maju setelah order meninggalkan pending; item aktif/order terbuka; order header tidak berubah. |
 | `cancel_order_item` | `order_item_id`, `reason?` | Pending restore; preparing/ready wajib alasan; served/cancelled ditolak; subtotal/history atomik. |
 | `list_kitchen_queue` | `statuses?`, `order_type?`, `dining_table_id?`, `page?`, `limit?`, `sort?`, `ascending?` | Default pending/preparing/ready; served harus diminta; hanya order sudah dikirim dan terbuka; hitungan sebelum pagination. |
+| `get_store_settings` | — | Membaca singleton `store_settings` (`id = 1`), termasuk flag `is_configured`. |
+| `update_store_settings` | `input` | Melalui guard otorisasi internal (V1 belum autentikasi nyata, tanpa PIN). Nama toko trim wajib maks 100; alamat/footer maks 200; telepon maks 40; tax/service 0..10000 bps; paper_width 58/80/kosong; characters_per_line 16..80/kosong; set `is_configured = 1`. |
+| `list_discounts` | `include_inactive?` | Default hanya diskon aktif; urut `is_active DESC, name ASC, id ASC`. |
+| `create_discount` | `input` | Melalui guard otorisasi internal. Nama trim wajib maks 100; percent 0..10000 bps; fixed 0..9e15; `valid_from`/`valid_until` kalender valid `YYYY-MM-DD`, `valid_from <= valid_until`. |
+| `update_discount` | `id`, `input` | Melalui guard otorisasi internal. Validasi sama dengan create; diskon harus ada. Tidak ada command delete. |
+| `set_discount_active` | `id`, `is_active` | Melalui guard otorisasi internal. Aktifkan/nonaktifkan diskon tanpa menghapus histori. |
 | `create_transaction` | `input` | Keranjang tak kosong; qty positif; produk aktif/stok cukup; discount/paid/payment divalidasi; stok lewat `sale`. |
 | `get_transaction` | `id` | Transaksi harus ada. |
 | `list_transactions` | `page?`, `page_size?`, `from_date?`, `to_date?` | Tanggal valid/rentang benar; pagination terbatas. |
 
-Total 37 command terdaftar. Command DB async mengembalikan `AppResult<T>`.
+Total 43 command terdaftar. Command DB async mengembalikan `AppResult<T>`.
 
 ## 5. Rules (WAJIB DIIKUTI)
 

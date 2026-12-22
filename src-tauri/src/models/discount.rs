@@ -46,7 +46,6 @@ impl fmt::Display for DiscountType {
     }
 }
 
-#[allow(dead_code)] // Dipakai oleh command/service pada subfase 4.2+.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Discount {
@@ -59,4 +58,25 @@ pub struct Discount {
     pub valid_until: Option<String>,
     pub created_at: String,
     pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewDiscount {
+    pub name: String,
+    pub discount_type: DiscountType,
+    pub value: i64,
+    pub is_active: Option<bool>,
+    pub valid_from: Option<String>,
+    pub valid_until: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateDiscount {
+    pub name: String,
+    pub discount_type: DiscountType,
+    pub value: i64,
+    pub valid_from: Option<String>,
+    pub valid_until: Option<String>,
 }
