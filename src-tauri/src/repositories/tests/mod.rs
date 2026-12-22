@@ -38,3 +38,5 @@ mod payment_schema;
 mod settings;
 #[cfg(test)]
 mod payment_calc_preview;
+#[cfg(test)]
+mod pay_order;

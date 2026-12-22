@@ -84,7 +84,7 @@ Kolom `transactions` lengkap: `id TEXT PRIMARY KEY`; `invoice_no TEXT NOT NULL U
 | `actor_label` | TEXT NULL; label opsional yang dikirim operator, bukan identitas terverifikasi/autentikasi |
 | `service_rate_bps`, `service_charge` | INTEGER NOT NULL DEFAULT 0, nonnegatif dan dalam batas |
 | `tax_rate_bps`, `tax_amount` | INTEGER NOT NULL DEFAULT 0, nonnegatif dan dalam batas |
-| `receipt_snapshot_json`, `receipt_text` | TEXT NULL untuk baris legacy; wajib untuk transaksi order baru agar struk lama dapat dirender ulang identik |
+| `receipt_snapshot_json`, `receipt_text` | TEXT NULL untuk baris legacy; `receipt_snapshot_json` wajib diisi saat `pay_order` (4.4), sementara `receipt_text` dibiarkan NULL pada 4.4 dan diisi oleh renderer teks pada 4.7a agar struk lama dapat dirender ulang identik |
 
 Untuk `transaction_items`, tambah `order_item_id TEXT NULL REFERENCES order_items(id) ON DELETE RESTRICT` dan unique partial index pada nilai non-NULL. Baris FASE 1 tetap NULL. Item order baru menyimpan snapshot nama/harga/qty/line_total; `product_id` tetap menunjuk produk sesuai skema lama. Index tambahan: `transactions(order_id)` (unique partial sudah mencakup) dan `transaction_items(order_item_id)`.
 

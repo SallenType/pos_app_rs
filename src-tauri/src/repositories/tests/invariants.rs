@@ -68,10 +68,20 @@ pub async fn assert_all_invariants(pool: &SqlitePool) -> Result<(), String> {
     ).fetch_one(pool).await.map_err(|error| error.to_string())?;
     if bad_order_history + bad_item_history != 0 { return Err(format!("Invariant e: status berbeda dari history terakhir ({})", bad_order_history + bad_item_history)); }
 
-    let bad_closure: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM orders o WHERE (o.status='cancelled' AND (o.closed_at IS NULL OR EXISTS(SELECT 1 FROM order_items i WHERE i.order_id=o.id AND i.status!='cancelled'))) \
-         OR (o.status!='cancelled' AND o.closed_at IS NOT NULL)",
+    let has_tx_order_id: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM pragma_table_info('transactions') WHERE name='order_id'",
     ).fetch_one(pool).await.map_err(|error| error.to_string())?;
+    let bad_closure: i64 = if has_tx_order_id > 0 {
+        sqlx::query_scalar(
+            "SELECT COUNT(*) FROM orders o WHERE (o.status='cancelled' AND (o.closed_at IS NULL OR EXISTS(SELECT 1 FROM order_items i WHERE i.order_id=o.id AND i.status!='cancelled'))) \
+             OR (o.status!='cancelled' AND o.closed_at IS NOT NULL AND NOT (o.status='served' AND EXISTS(SELECT 1 FROM transactions t WHERE t.order_id=o.id AND t.source='order')))",
+        ).fetch_one(pool).await.map_err(|error| error.to_string())?
+    } else {
+        sqlx::query_scalar(
+            "SELECT COUNT(*) FROM orders o WHERE (o.status='cancelled' AND (o.closed_at IS NULL OR EXISTS(SELECT 1 FROM order_items i WHERE i.order_id=o.id AND i.status!='cancelled'))) \
+             OR (o.status!='cancelled' AND o.closed_at IS NOT NULL)",
+        ).fetch_one(pool).await.map_err(|error| error.to_string())?
+    };
     if bad_closure != 0 { return Err(format!("Invariant f: status order dan penutupan tidak cocok ({bad_closure})")); }
 
     let bad_sequence: i64 = sqlx::query_scalar(
