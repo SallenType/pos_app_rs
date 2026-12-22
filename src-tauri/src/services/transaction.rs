@@ -3,11 +3,11 @@ use crate::repositories::{inventory, transaction as repo};
 use crate::{
     error::{AppError, AppResult},
     models::transaction::{
-        NewTransaction, SaleProduct, Transaction, TransactionItem, TransactionSource,
-        TransactionSummary,
+        NewTransaction, SaleProduct, Transaction, TransactionHistoryPage, TransactionItem,
+        TransactionListFilter, TransactionSource,
     },
 };
-use sqlx::{Row, SqlitePool};
+use sqlx::SqlitePool;
 use uuid::Uuid;
 
 pub async fn create(pool: &SqlitePool, input: NewTransaction) -> AppResult<Transaction> {
@@ -128,6 +128,9 @@ pub async fn create(pool: &SqlitePool, input: NewTransaction) -> AppResult<Trans
         invoice_no: invoice,
         source: TransactionSource::Standalone,
         order_id: None,
+        order_code: None,
+        order_type: None,
+        table_label: None,
         discount_id: None,
         discount_name_snapshot: None,
         discount_type_snapshot: None,
@@ -151,43 +154,162 @@ pub async fn create(pool: &SqlitePool, input: NewTransaction) -> AppResult<Trans
 }
 
 pub async fn get(pool: &SqlitePool, id: &str) -> AppResult<Transaction> {
-    let row = sqlx::query("SELECT id, invoice_no, subtotal, discount, total, paid, change_amount, payment_method, created_at FROM transactions WHERE id = ? OR invoice_no = ?").bind(id).bind(id).fetch_optional(pool).await?.ok_or_else(|| AppError::NotFound("Transaksi tidak ditemukan".into()))?;
-    let txid: String = row.try_get("id")?;
-    let items = sqlx::query_as::<_, TransactionItem>("SELECT id, product_id, product_name, price, qty, line_total, NULL AS order_item_id FROM transaction_items WHERE transaction_id = ? ORDER BY rowid").bind(&txid).fetch_all(pool).await?;
-    Ok(Transaction {
-        id: txid,
-        invoice_no: row.try_get("invoice_no")?,
-        source: TransactionSource::Standalone,
-        order_id: None,
-        discount_id: None,
-        discount_name_snapshot: None,
-        discount_type_snapshot: None,
-        discount_value_snapshot: None,
-        subtotal: row.try_get("subtotal")?,
-        discount: row.try_get("discount")?,
-        service_rate_bps: 0,
-        service_charge: 0,
-        tax_rate_bps: 0,
-        tax_amount: 0,
-        total: row.try_get("total")?,
-        paid: row.try_get("paid")?,
-        change_amount: row.try_get("change_amount")?,
-        payment_method: row.try_get("payment_method")?,
-        actor_label: None,
-        receipt_snapshot_json: None,
-        receipt_text: None,
-        created_at: row.try_get("created_at")?,
+    let id = id.trim();
+    if id.is_empty() {
+        return Err(AppError::Validation("ID transaksi tidak valid".into()));
+    }
+    repo::get_detail_by_id_or_invoice(pool, id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Transaksi tidak ditemukan".into()))
+}
+
+pub async fn get_order_payment(
+    pool: &SqlitePool,
+    order_id: &str,
+) -> AppResult<Option<Transaction>> {
+    let order_id = order_id.trim();
+    if order_id.is_empty() {
+        return Err(AppError::Validation("ID order tidak valid".into()));
+    }
+    if !repo::order_exists(pool, order_id).await? {
+        return Err(AppError::NotFound("Order tidak ditemukan".into()));
+    }
+    repo::get_detail_by_order_id(pool, order_id).await
+}
+
+fn escape_like(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for ch in value.chars() {
+        if matches!(ch, '\\' | '%' | '_') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+pub async fn list_history(
+    pool: &SqlitePool,
+    filter: TransactionListFilter,
+) -> AppResult<TransactionHistoryPage> {
+    let from_date = filter
+        .from_date
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    let to_date = filter
+        .to_date
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    validate_date(from_date.as_deref())?;
+    validate_date(to_date.as_deref())?;
+    if let (Some(from), Some(to)) = (&from_date, &to_date)
+        && from > to
+    {
+        return Err(AppError::Validation(
+            "Rentang tanggal transaksi tidak valid".into(),
+        ));
+    }
+
+    let from_utc = match from_date.as_deref() {
+        Some(date) => Some(repo::local_date_to_utc_bound(pool, date, false).await?),
+        None => None,
+    };
+    let to_utc_exclusive = match to_date.as_deref() {
+        Some(date) => Some(repo::local_date_to_utc_bound(pool, date, true).await?),
+        None => None,
+    };
+
+    list_history_with_utc_bounds(pool, filter, from_utc, to_utc_exclusive).await
+}
+
+pub(crate) async fn list_history_with_utc_bounds(
+    pool: &SqlitePool,
+    filter: TransactionListFilter,
+    from_utc: Option<String>,
+    to_utc_exclusive: Option<String>,
+) -> AppResult<TransactionHistoryPage> {
+    let limit = filter.limit.unwrap_or(50);
+    let offset = filter.offset.unwrap_or(0);
+    if !(1..=200).contains(&limit) || offset < 0 {
+        return Err(AppError::Validation(
+            "Pagination transaksi tidak valid (limit 1..200, offset >= 0)".into(),
+        ));
+    }
+
+    let source = match filter
+        .source
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        None => None,
+        Some(raw) => {
+            let normalized = raw.to_lowercase();
+            if normalized != "standalone" && normalized != "order" {
+                return Err(AppError::Validation(
+                    "Filter sumber transaksi tidak valid".into(),
+                ));
+            }
+            Some(normalized)
+        }
+    };
+
+    let payment_method = match filter
+        .payment_method
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        None => None,
+        Some(raw) => {
+            let normalized = raw.to_lowercase();
+            if !["cash", "qris", "transfer", "card"].contains(&normalized.as_str()) {
+                return Err(AppError::Validation(
+                    "Filter metode pembayaran tidak valid".into(),
+                ));
+            }
+            Some(normalized)
+        }
+    };
+
+    let invoice_like = filter
+        .invoice_search
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| format!("%{}%", escape_like(s)));
+
+    let params = repo::ListHistoryParams {
+        from_utc: from_utc.as_deref(),
+        to_utc_exclusive: to_utc_exclusive.as_deref(),
+        source: source.as_deref(),
+        payment_method: payment_method.as_deref(),
+        invoice_like: invoice_like.as_deref(),
+        limit,
+        offset,
+    };
+    let (items, total_count) = repo::list_history(pool, &params).await?;
+    Ok(TransactionHistoryPage {
         items,
+        total_count,
+        limit,
+        offset,
     })
 }
 
+#[cfg(test)]
 pub async fn list(
     pool: &SqlitePool,
     page: i64,
     page_size: i64,
     from: Option<String>,
     to: Option<String>,
-) -> AppResult<Vec<TransactionSummary>> {
+) -> AppResult<Vec<crate::models::transaction::TransactionSummary>> {
+    use sqlx::Row;
     if page < 1 || !(1..=200).contains(&page_size) {
         return Err(AppError::Validation(
             "Pagination transaksi tidak valid".into(),
@@ -209,11 +331,14 @@ pub async fn list(
     let mut result = Vec::with_capacity(rows.len());
     for row in rows {
         let id: String = row.try_get("id")?;
-        result.push(TransactionSummary {
+        result.push(crate::models::transaction::TransactionSummary {
             id,
             invoice_no: row.try_get("invoice_no")?,
             source: TransactionSource::Standalone,
             order_id: None,
+            order_code: None,
+            order_type: None,
+            table_label: None,
             subtotal: row.try_get("subtotal")?,
             discount: row.try_get("discount")?,
             service_charge: 0,

@@ -1,6 +1,8 @@
 use crate::{
     error::AppResult,
-    models::transaction::{NewTransaction, Transaction, TransactionSummary},
+    models::transaction::{
+        NewTransaction, Transaction, TransactionHistoryPage, TransactionListFilter,
+    },
     services::transaction,
     state::AppState,
 };
@@ -20,19 +22,17 @@ pub async fn get_transaction(state: State<'_, AppState>, id: String) -> AppResul
 }
 
 #[tauri::command]
+pub async fn get_order_payment(
+    state: State<'_, AppState>,
+    order_id: String,
+) -> AppResult<Option<Transaction>> {
+    transaction::get_order_payment(&state.db, &order_id).await
+}
+
+#[tauri::command]
 pub async fn list_transactions(
     state: State<'_, AppState>,
-    page: Option<i64>,
-    page_size: Option<i64>,
-    from_date: Option<String>,
-    to_date: Option<String>,
-) -> AppResult<Vec<TransactionSummary>> {
-    transaction::list(
-        &state.db,
-        page.unwrap_or(1),
-        page_size.unwrap_or(50),
-        from_date,
-        to_date,
-    )
-    .await
+    filter: Option<TransactionListFilter>,
+) -> AppResult<TransactionHistoryPage> {
+    transaction::list_history(&state.db, filter.unwrap_or_default()).await
 }

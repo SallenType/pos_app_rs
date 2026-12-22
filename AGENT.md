@@ -150,7 +150,7 @@ Catatan: saat ini `commands/products.rs` masih berisi SQL langsung. Itu boleh un
 1. [x] FASE 1 — Backend foundation.
 2. [x] FASE 2 — Category, product, dan inventory menu/porsi restoran (SELESAI 2026-12-21).
 3. [x] FASE 3 — SELESAI (2026-12-22), dinyatakan selesai oleh pengguna setelah peninjauan. Langkah 3.1a–3.6b selesai dan bukti ada di tabel kriteria FASE 3 di bawah. Order served yang belum dibayar tetap menempati meja; cancel dari served ditolak; cancel sebelum served atau checkout FASE 4 yang mengisi `closed_at` melepas meja. Cakupan: Order Management & Kitchen Workflow; Order terpisah dari Payment.
-4. [ ] FASE 4 — SEDANG DIDESAIN (Langkah 4.0). Rancangan ada di `FASE_4_DESAIN.md`; menunggu peninjauan pengguna sebelum implementasi.
+4. [ ] FASE 4 — SEDANG DIIMPLEMENTASIKAN (subfase 4.1–4.5b selesai; 4.6 siap ditinjau; belum selesai). Rancangan ada di `FASE_4_DESAIN.md`.
 5. [ ] Security Audit & Final Backend Verification.
 6. [ ] FASE 5 — Frontend; tidak dimulai sebelum audit dan verifikasi backend selesai.
 
@@ -158,7 +158,13 @@ Catatan: saat ini `commands/products.rs` masih berisi SQL langsung. Itu boleh un
 
 ### Status FASE 3
 - [x] FASE 3 — SELESAI (2026-12-22), setelah pengguna meninjau laporan penutupan dan menyatakan fase selesai. Desain final ada di `FASE_3_DESAIN.md`.
-- FASE 4 — SEDANG DIDESAIN (Langkah 4.0); implementasi belum dimulai, menunggu tinjauan desain.
+- FASE 4 — SEDANG DIIMPLEMENTASIKAN (4.1–4.5b selesai; 4.6 siap ditinjau; FASE 4 tetap BELUM SELESAI).
+  - [x] 4.1 selesai (`92c9d49`): migrasi `0010_phase4_payment_schema.sql`, model `StoreSettings`/`Discount`/penyesuaian `Transaction`, pengikatan `transaction_id` pada `sale` legacy.
+  - [x] 4.2 selesai (`c7b782d`): pengaturan toko & diskon master + guard otorisasi internal V1 (bukan autentikasi nyata).
+  - [x] 4.3 selesai (`ec5900c`): fungsi murni `calculate_order_totals`, `preview_order_payment`, `list_selectable_discounts`, util `services::date::validate_date`.
+  - [x] 4.4 selesai (`f46c66e`): `pay_order` atomik ber-lock, invoice tanggal lokal, snapshot struk JSON (`receipt_text` NULL sampai 4.7a), tanpa movement stok.
+  - [x] 4.5 & 4.5b selesai (`023251d`, `0776836`): migrasi `0011_order_closure_history.sql`, `close_order_unpaid` (semua item aktif wajib `served`, 0 item aktif diperbolehkan), append-only trigger, invariant h.
+  - [ ] 4.6 siap ditinjau: `get_transaction`/`list_transactions` diperluas (baca legacy + order, filter tanggal lokal via rentang UTC `[awal, akhir)`, `source`, `payment_method`, pencarian invoice ter-escape, `total_count`), plus `get_order_payment(order_id)`.
 - [x] 3.1a selesai: migration 0007, model Rust, serta 8 tes schema lulus.
 - [x] 3.1b selesai: migration 0008 rebuild ledger untuk movement order; 12 tes schema/ledger lulus.
 - [x] 3.2 selesai: CRUD dasar meja, pencarian/filter/sort/pagination, proteksi meja ber-order terbuka, lima command terdaftar, dan tes race 20 putaran lulus.
@@ -238,10 +244,11 @@ Catatan: saat ini `commands/products.rs` masih berisi SQL langsung. Itu boleh un
 | `pay_order` | `order_id`, `discount_id?`, `payment_method`, `paid`, `actor_label?` | Transaksi ber-lock atomik: validasi `is_configured`, order `served` terbuka belum dibayar, semua item aktif `served`, diskon valid, hitung ulang total, invoice lokal, simpan snapshot struk JSON (`receipt_text` NULL sampai 4.7a), tutup `orders.closed_at`, **tanpa** movement stok. |
 | `close_order_unpaid` | `order_id`, `reason`, `actor_label?` | Tutup order `served` tanpa bayar (append-only `order_closure_history`, set `orders.closed_at`/`close_reason`), alasan trim 1..200, `actor_label` trim maks 50; semua item aktif (bila ada) wajib `served`, tanpa transaksi/movement/restore stok. |
 | `create_transaction` | `input` | Keranjang tak kosong; qty positif; produk aktif/stok cukup; discount/paid/payment divalidasi; stok lewat `sale`. |
-| `get_transaction` | `id` | Transaksi harus ada. |
-| `list_transactions` | `page?`, `page_size?`, `from_date?`, `to_date?` | Tanggal valid/rentang benar; pagination terbatas. |
+| `get_transaction` | `id` | Transaksi harus ada (lookup `id` atau `invoice_no`); mengembalikan header lengkap + snapshot diskon/service/pajak/`order_code`/`table_label`/`receipt_snapshot_json` + item (`order_item_id`). Baris legacy tetap terbaca. |
+| `get_order_payment` | `order_id` | Order tidak ada → `NotFound`; order tanpa pembayaran (termasuk closed tanpa bayar) → `None`; sudah dibayar → detail sama dengan `get_transaction`. |
+| `list_transactions` | `filter?` | Baca-saja tanpa lock tulis; filter opsional tanggal lokal inklusif (`from_date`/`to_date` dikonversi ke rentang UTC `[awal, akhir)` tanpa membungkus kolom `created_at`), `source`, `payment_method`, pencarian invoice (`LIKE` aman), urutan `created_at DESC, id DESC`, pagination `limit` (1..200, default 50) & `offset` (>= 0), serta `total_count`. |
 
-Total 47 command terdaftar. Command DB async mengembalikan `AppResult<T>`.
+Total 48 command terdaftar. Command DB async mengembalikan `AppResult<T>`.
 
 > **Catatan Security Audit:** Guard internal `services::settings::authorize_owner_settings(&state)` pada V1 masih mengizinkan semua pemanggilan dan **BUKAN autentikasi nyata**. Command pengaturan toko dan diskon master tidak menerima argumen PIN; implementasi sesi PIN pemilik ditunda ke tahap Security Audit agar kontrak command tidak berubah.
 
@@ -416,3 +423,5 @@ Spesifikasi:
 - 2026-12-22: Langkah 3.6a diterima pengguna. Order served yang belum dibayar tetap memegang meja; cancel dari served ditolak; cancel sebelum served atau checkout FASE 4 melalui `closed_at` melepas meja.
 - 2026-12-22: Langkah 3.6b dan penutupan backend FASE 3 siap ditinjau. Tes campuran deterministik menjalankan lima seed × tiga putaran × delapan task × 30 operasi (3.600 operasi), dengan checker invariant setelah setiap putaran; tidak ada error internal/locked. Suite akhir 205/205 lulus tiga kali berturut-turut; daftar 205 tes, `cargo check`, `git diff --check`, dan `pnpm.cmd build` lulus. `cargo clippy` selesai dengan 16 warning dan 0 error; rincian lama/fase 3 dicatat di Catatan Security Audit. Total command handler 37 dan tabel input/validasi didokumentasikan. FASE 3 berstatus SIAP DITINJAU, bukan SELESAI.
 - 2026-12-22: Pengguna meninjau hasil penutupan dan menyatakan FASE 3 SELESAI. FASE 4 berstatus BELUM DIMULAI, menunggu keputusan desain.
+- 2026-12-22: FASE 4 4.1–4.5b selesai di-commit (`92c9d49`, `c7b782d`, `ec5900c`, `f46c66e`, `023251d`, `0776836`). Suite sampai 4.5b: 242 tes lulus.
+- 2026-12-22: FASE 4 langkah 4.6 siap ditinjau: `get_transaction` dan `list_transactions` diperluas untuk membaca transaksi legacy maupun order (filter tanggal lokal dikonversi ke rentang UTC `[awal, akhir)` agar index tetap terpakai, `source`, `payment_method`, pencarian invoice ter-escape, urutan stabil `created_at DESC, id DESC`, `total_count`), dan command `get_order_payment(order_id)` ditambahkan (total 48 command). FASE 4 tetap BELUM SELESAI.

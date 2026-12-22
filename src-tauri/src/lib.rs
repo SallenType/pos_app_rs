@@ -70,6 +70,7 @@ pub fn run() {
             commands::payments::close_order_unpaid,
             commands::transactions::create_transaction,
             commands::transactions::get_transaction,
+            commands::transactions::get_order_payment,
             commands::transactions::list_transactions,
         ])
         .run(tauri::generate_context!())

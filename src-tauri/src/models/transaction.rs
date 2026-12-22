@@ -88,6 +88,9 @@ pub struct Transaction {
     pub invoice_no: String,
     pub source: TransactionSource,
     pub order_id: Option<String>,
+    pub order_code: Option<String>,
+    pub order_type: Option<String>,
+    pub table_label: Option<String>,
     pub discount_id: Option<String>,
     pub discount_name_snapshot: Option<String>,
     pub discount_type_snapshot: Option<DiscountType>,
@@ -116,6 +119,9 @@ pub struct TransactionSummary {
     pub invoice_no: String,
     pub source: TransactionSource,
     pub order_id: Option<String>,
+    pub order_code: Option<String>,
+    pub order_type: Option<String>,
+    pub table_label: Option<String>,
     pub subtotal: i64,
     pub discount: i64,
     pub service_charge: i64,
@@ -126,6 +132,27 @@ pub struct TransactionSummary {
     pub payment_method: String,
     pub created_at: String,
     pub item_count: i64,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransactionListFilter {
+    pub from_date: Option<String>,
+    pub to_date: Option<String>,
+    pub source: Option<String>,
+    pub payment_method: Option<String>,
+    pub invoice_search: Option<String>,
+    pub limit: Option<i64>,
+    pub offset: Option<i64>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransactionHistoryPage {
+    pub items: Vec<TransactionSummary>,
+    pub total_count: i64,
+    pub limit: i64,
+    pub offset: i64,
 }
 
 #[derive(Debug, sqlx::FromRow)]

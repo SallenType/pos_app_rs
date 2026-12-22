@@ -1,6 +1,6 @@
 # FASE 4 — Desain Payment, Transaction & Receipt
 
-**Status:** SEDANG DIDESAIN. Keputusan pengguna untuk desain 4.0 sudah dimasukkan; implementasi FASE 4 belum dimulai dan tetap menunggu persetujuan desain final.
+**Status:** SEDANG DIIMPLEMENTASIKAN (subfase 4.1–4.5b sudah selesai dan di-commit; 4.6 siap ditinjau; FASE 4 keseluruhan **BELUM SELESAI**).
 
 ## 1. Tujuan, batas, dan keputusan awal
 

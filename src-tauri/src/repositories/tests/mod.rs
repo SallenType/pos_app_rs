@@ -42,3 +42,5 @@ mod payment_calc_preview;
 mod pay_order;
 #[cfg(test)]
 mod order_closure;
+#[cfg(test)]
+mod transaction_history;
